@@ -505,7 +505,7 @@ export function openArchitectNavigator(
           const name = typeof item === "string" ? item : (item?.name || item?.id);
           if (!name) return false;
           const trimmed = String(name).trim();
-          return trimmed !== "" && trimmed !== "生态插件" && trimmed !== "ecosystem-plugin";
+          return trimmed !== "" && trimmed !== "Ecological plug-in" && trimmed !== "ecosystem-plugin";
         });
       }
 
@@ -595,7 +595,7 @@ export function openArchitectNavigator(
             lines.push("");
 
             if (!currentFiltered || currentFiltered.length === 0) {
-              addWrappedWithPrefix("   ", theme.fg("dim", "(empty — press Tab or +)"));
+              addWrappedWithPrefix("   ", theme.fg("dim", "(empty - press Tab or +)"));
             } else {
               const windowSize = 5;
               let startIdx = 0;

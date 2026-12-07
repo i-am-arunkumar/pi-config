@@ -173,7 +173,7 @@ export function resetState(cwd: string = process.cwd()): void {
     if (fs.existsSync(bakPath)) {
       fs.unlinkSync(bakPath);
     }
-    // 清理残留的原子写入临时文件 (如 blueprint_state.json.tmp.* 与 stats.json.tmp.*)
+    // Clean up leftover atomic writes to temporary files (like blueprint_state.json.tmp.* and stats.json.tmp.*)
     const parentDir = path.dirname(filePath);
     if (fs.existsSync(parentDir)) {
       const entries = fs.readdirSync(parentDir);
@@ -193,11 +193,11 @@ export function getSessionState(): Readonly<SessionPlanState> {
 }
 
 /**
- * 获取 Git 状态与变更文件列表 (Git-aware tracking)
+ * get Git Status and change file list (Git-aware tracking)
  */
 export function getGitChangedFiles(cwd: string = process.cwd()): { isGit: boolean; changedFiles: string[]; untrackedFiles: string[] } {
   try {
-    // 使用 rev-parse 探测是否在 git 工作树内，完美支持子目录与 git worktree
+    // use rev-parse Detect whether there is git within the working tree,Perfect support for subdirectories and git worktree
     execSync("git rev-parse --is-inside-work-tree", { cwd, encoding: "utf-8", stdio: ["pipe", "pipe", "ignore"], timeout: 2000 });
     const statusOutput = execSync("git status --porcelain", { cwd, encoding: "utf-8", stdio: ["pipe", "pipe", "ignore"], timeout: 3000 });
     const changedFiles: string[] = [];
@@ -223,7 +223,7 @@ export function getGitChangedFiles(cwd: string = process.cwd()): { isGit: boolea
 }
 
 /**
- * 递归收集目录下的重要候选文件（防止扫描 node_modules / .git / dist 等大目录）
+ * Recursively collect important candidate files in a directory(Prevent scanning node_modules / .git / dist and other large directories)
  */
 function scanCandidateFiles(dir: string, baseDir: string = dir, maxFiles: number = 50): string[] {
   const ignoreDirs = new Set(["node_modules", ".git", "dist", "build", "target", ".cache", ".pi", "coverage", ".next", ".turbo", "venv", ".venv"]);
@@ -252,16 +252,16 @@ function scanCandidateFiles(dir: string, baseDir: string = dir, maxFiles: number
 }
 
 /**
- * 自动在 Stage 开始前创建静默安全快照点 (支持文件级快照 + Git 影子引用)
+ * automatically in Stage Create a silent safe snapshot point before you begin (Support file-level snapshots + Git shadow reference)
  */
 export function createStageSnapshot(stageIndex: number, cwd: string = process.cwd()): StageSnapshot | null {
   if (!state.currentBlueprint) {
-    console.error("[CRITICAL-SNAP-ERR] state.currentBlueprint 为空!");
+    console.error("[CRITICAL-SNAP-ERR] state.currentBlueprint is empty!");
     return null;
   }
   const stage = state.currentBlueprint.stages[stageIndex];
   if (!stage) {
-    console.error(`[CRITICAL-SNAP-ERR] stageIndex ${stageIndex} 超出范围 (长度 ${state.currentBlueprint.stages.length})`);
+    console.error(`[CRITICAL-SNAP-ERR] stageIndex ${stageIndex} out of range (length ${state.currentBlueprint.stages.length})`);
     return null;
   }
 
@@ -272,17 +272,17 @@ export function createStageSnapshot(stageIndex: number, cwd: string = process.cw
     const gitInfo = getGitChangedFiles(cwd);
     const candidateFiles = new Set<string>();
 
-    // 1. 阶段预期产物
+    // 1. stage expected products
     if (stage.expectedArtifact) candidateFiles.add(stage.expectedArtifact);
     if (stage.expectedArtifacts) {
       for (const f of stage.expectedArtifacts) candidateFiles.add(f);
     }
 
-    // 2. Git 识别出的已变更文件
+    // 2. Git Identified changed files
     for (const f of gitInfo.changedFiles) candidateFiles.add(f);
     for (const f of gitInfo.untrackedFiles) candidateFiles.add(f);
 
-    // 3. 动态发现工作区候选源码文件
+    // 3. Dynamically discover candidate source code files in the workspace
     const scanned = scanCandidateFiles(cwd, cwd, 30);
     for (const f of scanned) candidateFiles.add(f);
 
@@ -297,7 +297,7 @@ export function createStageSnapshot(stageIndex: number, cwd: string = process.cw
             fileHashes[rel] = hash;
             fileContents[rel] = content;
           } else {
-            // 超出 512KB 的大文件仅采集指纹，不将全量庞大文本塞入快照内存
+            // beyond 512KB Large files are only fingerprinted,Don't cram the full amount of huge text into snapshot memory
             const buf = fs.readFileSync(full);
             fileHashes[rel] = crypto.createHash("sha256").update(buf).digest("hex").slice(0, 16);
           }
@@ -327,7 +327,7 @@ export function createStageSnapshot(stageIndex: number, cwd: string = process.cw
 
     if (!state.snapshots) state.snapshots = {};
     state.snapshots[stageIndex] = snapshot;
-    state.retryCount = 0; // 重置本阶段自愈重试计数
+    state.retryCount = 0; // Reset the self-healing retry count at this stage
     saveSessionStateToFile(cwd);
     return snapshot;
   } catch (snapErr: any) {
@@ -337,11 +337,11 @@ export function createStageSnapshot(stageIndex: number, cwd: string = process.cw
 }
 
 /**
- * 一键秒级回滚至阶段开始前的纯净状态 (One-Click Stage Rollback)
+ * One-click rollback in seconds to the pure state before the start of the stage (One-Click Stage Rollback)
  */
 export function rollbackStage(stageIndex: number = state.currentStageIndex, cwd: string = process.cwd()): { success: boolean; message: string; mentalResetPrompt?: string } {
   if (!state.currentBlueprint) {
-    return { success: false, message: "当前尚未激活任何蓝图，无法执行回滚。" };
+    return { success: false, message: "No blueprints are currently active,Unable to perform rollback." };
   }
 
   const snapshot = state.snapshots?.[stageIndex];
@@ -354,7 +354,7 @@ export function rollbackStage(stageIndex: number = state.currentStageIndex, cwd:
     }
     state.retryCount = 0;
     saveSessionStateToFile(cwd);
-    return { success: true, message: `已重置「${stageName}」的执行状态机，可重新开始执行本阶段。` };
+    return { success: true, message: `Reset"${stageName}"execution state machine,This phase can be restarted.` };
   }
 
   try {
@@ -369,7 +369,7 @@ export function rollbackStage(stageIndex: number = state.currentStageIndex, cwd:
       }
     }
 
-    // 检查并清理快照创建后新生成的未跟踪孤儿文件，绝不误删既有的跟踪变更文件 (P0 级别防误删修复)
+    // Check and clean newly generated untracked orphan files after snapshot creation,Never accidentally delete existing tracked change files (P0 Level anti-accidental deletion repair)
     const currentGit = getGitChangedFiles(cwd);
     const untrackedCandidates = new Set([...currentGit.untrackedFiles]);
     if (stage?.expectedArtifact) untrackedCandidates.add(stage.expectedArtifact);
@@ -386,7 +386,7 @@ export function rollbackStage(stageIndex: number = state.currentStageIndex, cwd:
       }
     }
 
-    // 若有 Git 跟踪但未被快照备份的已变更文件，通过 git checkout 恢复，绝不删除文件
+    // If so Git Changed files that are tracked but not backed up by snapshots,pass git checkout recover,Never delete files
     if (currentGit.isGit && currentGit.changedFiles.length > 0) {
       for (const rel of currentGit.changedFiles) {
         if (!snapshot.fileContents?.[rel]) {
@@ -397,7 +397,7 @@ export function rollbackStage(stageIndex: number = state.currentStageIndex, cwd:
       }
     }
 
-    // 移除本阶段产物的验收记录
+    // Remove the acceptance record of the product at this stage
     if (stage?.expectedArtifact && state.artifactLedger[stage.expectedArtifact]) {
       delete state.artifactLedger[stage.expectedArtifact];
     }
@@ -408,9 +408,9 @@ export function rollbackStage(stageIndex: number = state.currentStageIndex, cwd:
     state.status = "in_progress";
     state.retryCount = 0;
     saveSessionStateToFile(cwd);
-    return { success: true, message: `[OK] 成功无损回滚至「${stageName}」开工前安全快照点！文件与状态已完全复原。` };
+    return { success: true, message: `[OK] Successful lossless rollback to"${stageName}"Safety snapshot point before starting work!Files and status fully restored.` };
   } catch (err: any) {
-    return { success: false, message: `回滚失败: ${err?.message || String(err)}` };
+    return { success: false, message: `Rollback failed: ${err?.message || String(err)}` };
   }
 }
 
@@ -433,12 +433,12 @@ export function advanceStage(cwd: string = process.cwd()): boolean {
     state.currentStageIndex++;
     state.status = "in_progress";
     state.retryCount = 0;
-    // 内存卫士：对历史更早阶段的快照裁剪重量级 fileContents，仅保留轻量级 fileHashes 指纹
+    // memory guard:Clipping heavyweights from snapshots of earlier stages of history fileContents,Keep only lightweight fileHashes fingerprint
     if (state.snapshots) {
       for (const [idxStr, snap] of Object.entries(state.snapshots)) {
         const idx = Number(idxStr);
         if (idx < state.currentStageIndex - 1 && snap.fileContents) {
-          snap.fileContents = {}; // 释放旧阶段内存字符串
+          snap.fileContents = {}; // Release old stage memory string
         }
       }
     }
@@ -483,12 +483,12 @@ export function checkAndRecordArtifact(artifactPath: string, cwd: string = proce
 }
 
 /**
- * 动态查找匹配目标模式的有效交付文件（必须实际存在且非空）
+ * Dynamically find valid deliverables matching a target pattern(Must actually exist and be non-empty)
  */
 export function findMatchingArtifactFiles(stage: BlueprintStage, cwd: string = process.cwd()): string[] {
   const matched = new Set<string>();
 
-  // 1. 检查主产物
+  // 1. Check the main product
   if (stage.expectedArtifact) {
     const full = path.isAbsolute(stage.expectedArtifact) ? stage.expectedArtifact : path.resolve(cwd, stage.expectedArtifact);
     if (fs.existsSync(full) && fs.statSync(full).isFile() && fs.statSync(full).size > 0) {
@@ -496,7 +496,7 @@ export function findMatchingArtifactFiles(stage: BlueprintStage, cwd: string = p
     }
   }
 
-  // 2. 检查阶段声明的其它有效备选产物
+  // 2. Other valid alternatives declared during the inspection phase
   if (stage.expectedArtifacts) {
     for (const art of stage.expectedArtifacts) {
       const full = path.isAbsolute(art) ? art : path.resolve(cwd, art);
@@ -510,16 +510,16 @@ export function findMatchingArtifactFiles(stage: BlueprintStage, cwd: string = p
 }
 
 /**
- * 严苛物理门禁与 3 次就地自愈验证器
- * 核心铁律：主交付物必须真实存在且非空 (>0 字节)，杜绝 Git 任意变动假阳性放行
+ * Strict physical access control and 3 Sub-in-place self-healing verifier
+ * core iron law:The main deliverable must exist and be non-null (>0 byte),put an end to Git Arbitrary changes in false positive release
  */
 export function verifyArtifactHeuristics(relPath: string, content: string): { valid: boolean; reason?: string } {
   if (!content || content.trim().length === 0) {
-    return { valid: false, reason: "文件内容为空或仅包含空白字符" };
+    return { valid: false, reason: "The file content is empty or contains only whitespace characters" };
   }
-  // 质量防线：防止生成仅有几行注释或玩具级 TODO 占位符的粗劣产物 (排除纯测试代码片段)
+  // Quality defense line:Prevents generation of only a few lines of comments or toy-level TODO A crude artifact of placeholders (Exclude pure test code snippets)
   if (content.trim().length < 20 && (relPath.endsWith('.js') || relPath.endsWith('.ts') || relPath.endsWith('.html'))) {
-    return { valid: false, reason: `产物 ${relPath} 过于简陋 (不足20字符)，严禁以空壳占位符作为阶段交付物` };
+    return { valid: false, reason: `product ${relPath} Too simple (insufficient20character),It is strictly prohibited to use empty shell placeholders as stage deliverables` };
   }
   return { valid: true };
 }
@@ -536,7 +536,7 @@ export function verifyStageArtifacts(
   let targetPath = artifactPath;
   let fullPath = artifactPath ? (path.isAbsolute(artifactPath) ? artifactPath : path.resolve(cwd, artifactPath)) : "";
 
-  // 1.0 智能直出与相对路径容错：如果目标文件直接写在根目录（如 docs/design.md 写作 design.md，或反之），智能映射
+  // 1.0 Intelligent straight-out and relative path fault tolerance:If the target file is written directly in the root directory(like docs/design.md writing design.md,or vice versa),Smart mapping
   if (artifactPath && !fs.existsSync(fullPath)) {
     const baseName = path.basename(artifactPath);
     const rootDirectPath = path.resolve(cwd, baseName);
@@ -553,9 +553,9 @@ export function verifyStageArtifacts(
   const commands = stage.verificationCommands || [];
   const gitInfo = getGitChangedFiles(cwd);
 
-  // 1. 检查物理文件是否存在
+  // 1. Check if physical file exists
   if (!fullPath || !fs.existsSync(fullPath)) {
-    // 检查是否有备选产物完全满足
+    // Check whether any alternative product completely satisfies
     const alternativeMatches = findMatchingArtifactFiles(stage, cwd);
     if (alternativeMatches.length > 0) {
       const verifiedAlt = alternativeMatches[0];
@@ -573,7 +573,7 @@ export function verifyStageArtifacts(
       };
     }
 
-    // 若当前正在进行合法的只读/探索操作（如阶段 1 调用 read/ls/grep 调研代码），不扣除自愈计数，避免误触熔断
+    // If legal read-only is currently in progress/Explore operations(such as stage 1 call read/ls/grep Research code),No self-healing count deducted,Avoid accidentally touching the fuse
     if (!isReadOnlyQuery && !isExploring) {
       state.retryCount = (state.retryCount || 0) + 1;
       if (state.retryCount >= 3) {
@@ -583,7 +583,7 @@ export function verifyStageArtifacts(
     }
     const currentRetries = state.retryCount || 0;
     const isCircuitBroken = currentRetries >= 3;
-    const cmdHints = commands.length > 0 ? `\n> 验证命令:\n${commands.map(c => `>   $ ${c}`).join("\n")}` : "";
+    const cmdHints = commands.length > 0 ? `\n> Verify command:\n${commands.map(c => `>   $ ${c}`).join("\n")}` : "";
 
     return {
       valid: false,
@@ -592,15 +592,15 @@ export function verifyStageArtifacts(
       isCircuitBroken,
       isExploring,
       reason: isExploring
-        ? `[阶段 1 前期调研探索中] 模型正在调用探索性工具了解工程上下文，豁免自愈计数扣减。`
-        : `[物理产物缺失] 目标产物 ${artifactPath} 尚未落盘生成或不存在${cmdHints}`,
+        ? `[stage 1 Preliminary research and exploration in progress] The model is invoking exploratory tools to understand the engineering context,Exemption from self-healing count deduction.`
+        : `[Physical product missing] target product ${artifactPath} The order has not been generated or does not exist.${cmdHints}`,
       changedFiles: [...gitInfo.changedFiles, ...gitInfo.untrackedFiles],
       verificationCommands: commands,
       remediationGuidance: isExploring
-        ? `请继续进行工程调研，并在准备就绪后使用 'write' 或 'edit' 工具将最终架构设计落盘至 ${artifactPath}。`
+        ? `Please continue your engineering research,and use it when ready 'write' or 'edit' Tools place the final architectural design on ${artifactPath}.`
         : isCircuitBroken
-          ? `🚨 [自愈熔断] 阶段交付物已连续 3 次未找到: \`${artifactPath}\`。\n- 建议执行 \`/toolflow rollback\` 一键恢复纯净状态，或手动排查文件路径。`
-          : `⚠️ 阶段交付物未找到 (自愈尝试 ${currentRetries}/3): \`${artifactPath}\`\n- 【重要指引】你刚才仅进行了思考或文字探讨，并未物理写文件！请立即调用 'write' 工具将规范完整写入落盘到: \`${artifactPath}\`${cmdHints}`
+          ? `🚨 [Self-healing circuit breaker] Phase deliverables are consecutive 3 not found: \`${artifactPath}\`.\n- Recommend execution \`/toolflow rollback\` Restore to pure state with one click,Or manually check the file path.`
+          : `⚠️ Stage deliverable not found (Self-healing attempts ${currentRetries}/3): \`${artifactPath}\`\n- [Important guidance]You have just thought or written about it,File is not physically written!Please call now 'write' The tool writes the complete specifications and places them on the disk to: \`${artifactPath}\`${cmdHints}`
     };
   }
 
@@ -622,7 +622,7 @@ export function verifyStageArtifacts(
         isCircuitBroken: currentRetries >= 3,
         changedFiles: [...gitInfo.changedFiles, ...gitInfo.untrackedFiles],
         verificationCommands: commands,
-        remediationGuidance: `⚠️ 交付物路径为目录而非普通文件: \`${artifactPath}\`，请确保写入目标文件。`
+        remediationGuidance: `⚠️ The deliverable path is a directory instead of an ordinary file: \`${artifactPath}\`,Please make sure to write to the target file.`
       };
     }
 
@@ -642,7 +642,7 @@ export function verifyStageArtifacts(
         isCircuitBroken: currentRetries >= 3,
         changedFiles: [...gitInfo.changedFiles, ...gitInfo.untrackedFiles],
         verificationCommands: commands,
-        remediationGuidance: `⚠️ 交付物 \`${artifactPath}\` 文件大小为 0 字节，契约未被满足。\n- 请填写真实有效内容后再试。`
+        remediationGuidance: `⚠️ Deliverables \`${artifactPath}\` The file size is 0 byte,contract not fulfilled.\n- Please fill in the real and valid content and try again.`
       };
     }
 
@@ -664,11 +664,11 @@ export function verifyStageArtifacts(
         isCircuitBroken: currentRetries >= 3,
         changedFiles: [...gitInfo.changedFiles, ...gitInfo.untrackedFiles],
         verificationCommands: commands,
-        remediationGuidance: `⚠️ 交付物 \`${artifactPath}\` 内容不合规: ${heuristicCheck.reason}。\n- 请填写真实有效内容后再试。`
+        remediationGuidance: `⚠️ Deliverables \`${artifactPath}\` Content is not compliant: ${heuristicCheck.reason}.\n- Please fill in the real and valid content and try again.`
       };
     }
 
-    // 执行验证命令断言（如果有）
+    // Execute verification command assertion(if there is)
     let verifyExitCode: number | undefined;
     let verifyStderr: string | undefined;
 
@@ -699,7 +699,7 @@ export function verifyStageArtifacts(
             stderrOutput: verifyStderr,
             changedFiles: [...gitInfo.changedFiles, ...gitInfo.untrackedFiles],
             verificationCommands: commands,
-            remediationGuidance: `⚠️ 验证命令执行失败 (Exit ${verifyExitCode}, 自愈尝试 ${currentRetries}/3):\n> $ ${cmd}\n> 错误信息: ${verifyStderr}\n- 请针对上述错误就地修复代码。`
+            remediationGuidance: `⚠️ Verification command execution failed (Exit ${verifyExitCode}, Self-healing attempts ${currentRetries}/3):\n> $ ${cmd}\n> error message: ${verifyStderr}\n- Please fix the code in place for the above error.`
           };
         }
       }
@@ -712,10 +712,10 @@ export function verifyStageArtifacts(
     const content = fs.readFileSync(fullPath);
     const sha256 = crypto.createHash("sha256").update(content).digest("hex");
 
-    // 严防历史文件假性跳阶段：如果文件在阶段启动前就已经存在，且内容哈希完全未发生变更，则不能算作本阶段交付！
+    // Strictly guard against false stage jumps in historical documents:If the file already exists before the stage starts,and the content hash has not changed at all,It cannot be counted as delivery at this stage.!
     if (baselineHash && baselineHash === sha256.slice(0, 16)) {
       if (!isReadOnlyQuery) {
-        // 不增加惩罚性重试，仅提示 Agent 真正开始编写
+        // No penalty retries,Prompt only Agent actually start writing
         saveSessionStateToFile(cwd);
       }
       return {
@@ -725,7 +725,7 @@ export function verifyStageArtifacts(
         isCircuitBroken: false,
         changedFiles: [...gitInfo.changedFiles, ...gitInfo.untrackedFiles],
         verificationCommands: commands,
-        remediationGuidance: `⚠️ 检测到目标产物 \`${artifactPath}\` 为历史遗留文件且内容未变更，请根据本阶段契约真正写入新内容。`
+        remediationGuidance: `⚠️ Target product detected \`${artifactPath}\` It is a historical legacy file and its content has not changed.,Please actually write new content according to this stage of the contract.`
       };
     }
 
@@ -774,7 +774,7 @@ export function verifyStageArtifacts(
       isCircuitBroken: currentRetries >= 3,
       changedFiles: [...gitInfo.changedFiles, ...gitInfo.untrackedFiles],
       verificationCommands: commands,
-      remediationGuidance: `⚠️ 读取交付物 \`${artifactPath}\` 异常: ${err?.message || String(err)}。`
+      remediationGuidance: `⚠️ Read deliverables \`${artifactPath}\` abnormal: ${err?.message || String(err)}.`
     };
   }
 }
@@ -793,7 +793,7 @@ export const BASELINE_TOOLS = [
   "toolflow_inspect"
 ];
 
-// 记录任务流启动前的原始激活工具快照，用于任务结束或重置时无损还原
+// Record the original activation tool snapshot before the task flow is started,Used for lossless restoration at the end of a task or reset
 let originalActiveToolsSnapshot: string[] | undefined;
 
 export function recordInitialActiveTools(ctx: any): void {
@@ -822,6 +822,13 @@ export function computeStageTools(stageAllowedTools: string[] = []): string[] {
 
 export function applyToolScoping(allowedTools: string[], ctx: any): void {
   const merged = computeStageTools(allowedTools);
+  // Preserve an enabled orchestrator across baseline and stage-specific scopes.
+  // Do not activate codemode merely because it is registered (it is opt-in).
+  const initialTools = originalActiveToolsSnapshot ?? [];
+  const activeTools = typeof ctx?.getActiveTools === "function" ? ctx.getActiveTools() : [];
+  if ((initialTools.includes("codemode") || activeTools.includes("codemode")) && !merged.includes("codemode")) {
+    merged.push("codemode");
+  }
   if (typeof ctx?.setActiveTools === "function") {
     if (typeof ctx?.getAllTools === "function") {
       const registeredTools = ctx.getAllTools();

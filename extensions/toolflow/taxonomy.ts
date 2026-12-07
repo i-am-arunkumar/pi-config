@@ -11,7 +11,7 @@ const PI_AGENT_BASE = process.env.PI_AGENT_DIR || path.join(os.homedir(), ".pi",
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LOCAL_TAXONOMY_PATH = path.resolve(__dirname, "ecosystem_taxonomy.json");
 const ROOT_TAXONOMY_PATH = path.resolve(__dirname, "..", "ecosystem_taxonomy.json");
-// 动态相对寻址：优先包内当前目录与上一级，彻底消除任何写死路径的假设
+// dynamic relative addressing:Prioritize the current directory and the previous level in the package,Completely eliminate any assumption of hard-coded paths
 const TAXONOMY_PATH = fs.existsSync(LOCAL_TAXONOMY_PATH)
   ? LOCAL_TAXONOMY_PATH
   : (fs.existsSync(ROOT_TAXONOMY_PATH) ? ROOT_TAXONOMY_PATH : LOCAL_TAXONOMY_PATH);
@@ -24,7 +24,7 @@ function computeHash(str: string): string {
   return crypto.createHash("sha256").update(str).digest("hex").slice(0, 16);
 }
 
-/** 清理包名前缀 (如 npm:pi-rewind -> pi-rewind, git:github.com/.../foo -> foo) */
+/** Clean up package name prefix (like npm:pi-rewind -> pi-rewind, git:github.com/.../foo -> foo) */
 export function cleanName(raw: string): string {
   let name = raw.replace(/^npm:/, "");
   if (name.startsWith("git:")) {
@@ -36,7 +36,7 @@ export function cleanName(raw: string): string {
 }
 
 /**
- * 极速探测本地工程指纹（纯 Node fs/path 同步检测，零外部子进程开销）
+ * Extremely fast detection of local project fingerprints(pure Node fs/path Synchronous detection,Zero external subprocess overhead)
  */
 export function sniffProjectFingerprint(cwd: string = process.cwd()): ProjectFingerprint {
   let projectType: ProjectType = "unknown";
@@ -55,7 +55,7 @@ export function sniffProjectFingerprint(cwd: string = process.cwd()): ProjectFin
     }
   } catch (_) {}
 
-  // 1. Node / JS / TS 体系
+  // 1. Node / JS / TS system
   const pkgJsonPath = path.join(cwd, "package.json");
   if (fs.existsSync(pkgJsonPath)) {
     projectType = "node";
@@ -80,7 +80,7 @@ export function sniffProjectFingerprint(cwd: string = process.cwd()): ProjectFin
       const depKeys = Object.keys(allDeps);
       coreDependencies.push(...depKeys.slice(0, 15));
 
-      // 常见框架嗅探
+      // Common frame sniffing
       if (allDeps["next"]) mainFramework = "Next.js";
       else if (allDeps["react"]) mainFramework = "React";
       else if (allDeps["vue"]) mainFramework = "Vue";
@@ -92,7 +92,7 @@ export function sniffProjectFingerprint(cwd: string = process.cwd()): ProjectFin
     } catch (_) {}
   }
 
-  // 2. Rust 体系
+  // 2. Rust system
   const cargoPath = path.join(cwd, "Cargo.toml");
   if (fs.existsSync(cargoPath)) {
     projectType = "rust";
@@ -106,7 +106,7 @@ export function sniffProjectFingerprint(cwd: string = process.cwd()): ProjectFin
     } catch (_) {}
   }
 
-  // 3. Python 体系
+  // 3. Python system
   const pyprojectPath = path.join(cwd, "pyproject.toml");
   const reqPath = path.join(cwd, "requirements.txt");
   const pipfilePath = path.join(cwd, "Pipfile");
@@ -127,7 +127,7 @@ export function sniffProjectFingerprint(cwd: string = process.cwd()): ProjectFin
     } catch (_) {}
   }
 
-  // 4. Go 体系
+  // 4. Go system
   const goModPath = path.join(cwd, "go.mod");
   if (fs.existsSync(goModPath)) {
     projectType = "go";
@@ -139,19 +139,19 @@ export function sniffProjectFingerprint(cwd: string = process.cwd()): ProjectFin
     } catch (_) {}
   }
 
-  // 5. C/C++ 体系
+  // 5. C/C++ system
   if (fs.existsSync(path.join(cwd, "CMakeLists.txt"))) {
     if (projectType === "unknown") projectType = "cpp";
     if (packageManager === "unknown") packageManager = "cmake";
     if (!mainFramework) mainFramework = "CMake";
   }
 
-  // 6. Monorepo 嗅探
+  // 6. Monorepo sniff
   if (fs.existsSync(path.join(cwd, "pnpm-workspace.yaml")) || fs.existsSync(path.join(cwd, "lerna.json"))) {
     projectType = "monorepo";
   }
 
-  // 7. Git 状态与受影响模块嗅探（纯 Node 零外部子进程，读取 HEAD 与变更）
+  // 7. Git Status and affected module sniffing(pure Node zero external child processes,read HEAD and changes)
   const gitDir = path.join(cwd, ".git");
   const hasGit = fs.existsSync(gitDir);
   let isClean = true;
@@ -195,10 +195,10 @@ function scanPrompts(): CapabilityItem[] {
           name: `/${id}`,
           kind: "prompt",
           layer: "L1_UTILITY",
-          description: `全局提示词 [/${id}]`,
+          description: `global prompt word [/${id}]`,
           tokenImpact: "minimal",
-          triggerWhen: `调用 /${id}`,
-          summary: `触发 /${id} 快捷动作`,
+          triggerWhen: `call /${id}`,
+          summary: `trigger /${id} Quick action`,
           tags: ["#prompt", `#${id}`],
           costLevel: "$0"
         });
@@ -233,10 +233,10 @@ function scanPrompts(): CapabilityItem[] {
                   name: `/${id}`,
                   kind: "prompt",
                   layer,
-                  description: `扩展指令 [/${id}]`,
+                  description: `extended instructions [/${id}]`,
                   tokenImpact,
-                  triggerWhen: `触发专用流水线 ${id}`,
-                  summary: `执行专职流水线 ${id}`,
+                  triggerWhen: `Trigger dedicated pipeline ${id}`,
+                  summary: `Execute full-time pipeline ${id}`,
                   tags: ["#pipeline", `#${id}`],
                   costLevel
                 });
@@ -259,34 +259,34 @@ function inferCapabilityFromMetadata(id: string, name: string, desc: string, kin
   let costLevel: "$0" | "$1" | "$2" | "$3" = "$1";
   const tags: string[] = [`#${kind}`, `#${cleanName(id)}`];
 
-  let bindingReason = "基础通用能力";
+  let bindingReason = "Basic general abilities";
   if (/(review|audit|plannotator|gate|guard|verify|assert|check|lint|test|inspect|validate|assertion|simplify)/.test(text)) {
     layer = "L4_REVIEW_GUARD";
     tokenImpact = "medium";
     costLevel = "$1";
     tags.push("#quality-guard");
-    bindingReason = "代码审查走查、断言比对与质量门禁强拦截";
+    bindingReason = "Code review walkthrough,Assertion comparison and quality gate strong interception";
   } else if (/(workflow|subagent|orchestrat|parallel|dag|chain|spawn|lane|pipeline|council|agent|worker|batch|fanout)/.test(text)) {
     layer = "L3_ORCHESTRATION";
     tokenImpact = "high";
     costLevel = "$3";
     tags.push("#orchestration");
-    bindingReason = "多任务并发分发与子流程编排调度";
+    bindingReason = "Multi-task concurrent distribution and sub-process orchestration and scheduling";
   } else if (/(rewind|undo|git|checkpoint|snapshot|history|clean|format|diff|lock|rollback|sandbox|permission)/.test(text)) {
     layer = "L1_UTILITY";
     tokenImpact = "minimal";
     costLevel = "$0";
     tags.push("#safety");
-    bindingReason = "工作区快照管理、影响面锁定与安全回滚";
+    bindingReason = "Workspace snapshot management,Impact surface locking and safe rollback";
   } else if (/(search|fetch|web|crawl|scrape|http|net|url|mcp|database|sql|api|doc|query|retrieve|read|browser|chrome|playwright|puppeteer|cdp|computer-use|gui)/.test(text)) {
     layer = "L2_PERCEPTION";
     tokenImpact = "medium";
     costLevel = "$2";
     tags.push("#perception");
-    bindingReason = "精准信息检索、浏览器控制与外部数据源接入";
+    bindingReason = "Precise information retrieval,Browser control and external data source access";
   }
 
-  const cleanDesc = desc ? desc.slice(0, 36).replace(/\r?\n/g, " ") : `动态识别组件 [${cleanName(name)}]`;
+  const cleanDesc = desc ? desc.slice(0, 36).replace(/\r?\n/g, " ") : `Dynamically identify components [${cleanName(name)}]`;
 
   return {
     id: cleanName(id),
@@ -295,7 +295,7 @@ function inferCapabilityFromMetadata(id: string, name: string, desc: string, kin
     layer,
     description: cleanDesc,
     tokenImpact,
-    triggerWhen: `根据任务需求动态调度 ${cleanName(name)}`,
+    triggerWhen: `Dynamically schedule according to task needs ${cleanName(name)}`,
     summary: cleanDesc,
     tags,
     costLevel,
@@ -310,7 +310,7 @@ export function scanMcpServers(): CapabilityItem[] {
       const settings = JSON.parse(fs.readFileSync(SETTINGS_PATH, "utf-8"));
       if (settings.mcpServers && typeof settings.mcpServers === "object") {
         for (const [serverName, serverConf] of Object.entries<any>(settings.mcpServers)) {
-          const desc = serverConf?.description || `MCP 协议服务 [${serverName}]`;
+          const desc = serverConf?.description || `MCP Agreement service [${serverName}]`;
           mcps.push(inferCapabilityFromMetadata(serverName, serverName, desc, "mcp"));
         }
       }
@@ -323,7 +323,7 @@ export function scanRealPiTools(registeredTools: Array<{ name: string; descripti
   const tools: CapabilityItem[] = [];
   for (const t of registeredTools) {
     if (!t.name) continue;
-    tools.push(inferCapabilityFromMetadata(t.name, t.name, t.description || `宿主注册工具 [${t.name}]`, "tool"));
+    tools.push(inferCapabilityFromMetadata(t.name, t.name, t.description || `Host registration tool [${t.name}]`, "tool"));
   }
   return tools;
 }
@@ -369,7 +369,7 @@ function scanExtensions(rawPkgs: string[]): CapabilityItem[] {
     const cleaned = cleanName(raw);
     let desc = "";
     
-    // 动态嗅探 package.json 的 description (处理 npm: 前缀以兼容 Windows 路径)
+    // dynamic sniffing package.json of description (deal with npm: prefix to be compatible with Windows path)
     const normalizedPkgDir = raw.replace(/^npm:/, "");
     const pkgJsonPath = path.join(NPM_MODULES_PATH, normalizedPkgDir, "package.json");
     if (fs.existsSync(pkgJsonPath)) {
@@ -383,7 +383,7 @@ function scanExtensions(rawPkgs: string[]): CapabilityItem[] {
   });
 }
 
-/** 生成三元高压缩特征摘要字符串 (< 350 Tokens) */
+/** Generate ternary high-compression feature summary string (< 350 Tokens) */
 export function generateCapabilityCompactDigest(taxonomy: EcosystemTaxonomy): string {
   const lines: string[] = [];
   const allItems = [...taxonomy.extensions, ...taxonomy.skills, ...taxonomy.prompts];
@@ -420,12 +420,13 @@ export function loadOrRefreshTaxonomy(
     if (fs.existsSync(candidatePath)) {
       try {
         const cached = JSON.parse(fs.readFileSync(candidatePath, "utf-8")) as EcosystemTaxonomy;
-        // 在纯净 CI/无预装包或命中指纹时，直接复用随包分发的静态分类库或缓存
+        // in purity CI/When there is no pre-installed package or the fingerprint is hit,Directly reuse static taxonomies or caches distributed with packages
         if (
           (cached.installedFingerprint === currentFingerprint || (pkgNames.length === 0 && toolNames.length === 0)) &&
           cached.skills &&
           cached.prompts &&
-          cached.mcps
+          cached.mcps &&
+          !/[^\x00-\x7F]/.test(JSON.stringify(cached))
         ) {
           return {
             ...cached,
@@ -474,7 +475,7 @@ export function loadOrRefreshTaxonomy(
     if (!fs.existsSync(parentDir)) {
       fs.mkdirSync(parentDir, { recursive: true });
     }
-    // 比较内容，若无实质变动则不刷新 updatedAt 覆写文件，且绝不污染源码树中的 src/ecosystem_taxonomy.json
+    // Compare content,If there is no substantial change, it will not be refreshed. updatedAt overwrite file,And never pollute the source code tree src/ecosystem_taxonomy.json
     let shouldWrite = true;
     if (fs.existsSync(RUNTIME_TAXONOMY_CACHE_PATH)) {
       try {
@@ -506,7 +507,7 @@ export async function deepAnalyzeTaxonomyWithLLM(
   }
 
   const unclassified = [...taxonomy.extensions, ...taxonomy.skills, ...taxonomy.prompts].filter(
-    (i) => i.summary?.includes("动态识别组件") || i.bindingReason?.includes("基础通用能力") || !i.layer
+    (i) => i.summary?.includes("Dynamically identify components") || i.bindingReason?.includes("Basic general abilities") || !i.layer
   );
 
   if (unclassified.length === 0) {
@@ -565,7 +566,7 @@ export async function deepAnalyzeTaxonomyWithLLM(
 }
 
 /**
- * 阶段三：MCP 与生态 Skills 联邦动态发现接口 (零 Token 扫描)
+ * Stage three:MCP and ecology Skills Federation dynamic discovery interface (zero Token scanning)
  */
 export async function discoverEcosystemTaxonomy(
   cwd: string = process.cwd(),

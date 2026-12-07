@@ -37,7 +37,7 @@ export class GracefulDegradationMatrix {
             selectedTool: "pi-rewind",
             fallbackTool: defaultShell,
             tier: "TIER_1_NATIVE",
-            instruction: "调用专用快照插件秒级创建快照"
+            instruction: "Call the dedicated snapshot plug-in to create snapshots in seconds"
           };
         }
         return {
@@ -45,7 +45,7 @@ export class GracefulDegradationMatrix {
           selectedTool: defaultShell,
           fallbackTool: defaultShell,
           tier: "TIER_2_GENERIC",
-          instruction: "使用原生 Git plumbing 命令 refs/pi-checkpoints/* 创建影子引用"
+          instruction: "Use native Git plumbing Order refs/pi-checkpoints/* Create shadow reference"
         };
 
       case "code_edit":
@@ -55,7 +55,7 @@ export class GracefulDegradationMatrix {
             selectedTool: "edit",
             fallbackTool: "write",
             tier: "TIER_1_NATIVE",
-            instruction: "使用精准差量替换工具 edit 进行无损补丁修改"
+            instruction: "Use the precision delta replacement tool edit Perform non-destructive patch modifications"
           };
         }
         return {
@@ -63,7 +63,7 @@ export class GracefulDegradationMatrix {
           selectedTool: "write",
           fallbackTool: "write",
           tier: "TIER_2_GENERIC",
-          instruction: "使用 write 工具直接进行文件重写落盘"
+          instruction: "use write The tool directly rewrites files to disk"
         };
 
       case "file_search":
@@ -73,7 +73,7 @@ export class GracefulDegradationMatrix {
             selectedTool: "grep",
             fallbackTool: "find",
             tier: "TIER_1_NATIVE",
-            instruction: "使用正则文本搜索定位关键符号"
+            instruction: "Locate key symbols using regular text search"
           };
         }
         return {
@@ -81,7 +81,7 @@ export class GracefulDegradationMatrix {
           selectedTool: "find",
           fallbackTool: "read",
           tier: "TIER_2_GENERIC",
-          instruction: "使用文件树遍历过滤目标文件"
+          instruction: "Filter target files using file tree traversal"
         };
 
       case "browser_preview":
@@ -91,7 +91,7 @@ export class GracefulDegradationMatrix {
             selectedTool: "pi-browser",
             fallbackTool: defaultShell,
             tier: "TIER_1_NATIVE",
-            instruction: "拉起真机浏览器执行交互式验收与截图"
+            instruction: "Launch the real machine browser to perform interactive acceptance and screenshots"
           };
         }
         return {
@@ -99,20 +99,20 @@ export class GracefulDegradationMatrix {
           selectedTool: defaultShell,
           fallbackTool: "read",
           tier: "TIER_3_FALLBACK",
-          instruction: "输出本地静态链接或启动临时开发服务器供人工预览"
+          instruction: "Output local static links or start a temporary development server for manual preview"
         };
 
       case "test_runner":
       default:
-        let runnerInstruction = "调用语言原生命令执行单元测试与门禁退出码校验";
+        let runnerInstruction = "Call native commands of the language to perform unit testing and access control exit code verification";
         if (projectType === "rust") {
-          runnerInstruction = "执行 cargo test 运行 Rust 原生测试套件与类型校验";
+          runnerInstruction = "implement cargo test run Rust Native test suites and type checking";
         } else if (projectType === "python") {
-          runnerInstruction = "执行 pytest / python -m unittest 运行 Python 测试套件";
+          runnerInstruction = "implement pytest / python -m unittest run Python test suite";
         } else if (projectType === "go") {
-          runnerInstruction = "执行 go test ./... 运行 Go 单元测试与覆盖率检查";
+          runnerInstruction = "implement go test ./... run Go Unit testing and coverage checking";
         } else if (projectType === "node") {
-          runnerInstruction = "执行 npm test / pnpm test / vitest 运行 Node.js 测试";
+          runnerInstruction = "implement npm test / pnpm test / vitest run Node.js test";
         }
 
         return {
@@ -126,8 +126,8 @@ export class GracefulDegradationMatrix {
   }
 
   /**
-   * P0: 动态工具剪枝 (Stage 粒度工具集合解析)
-   * 严防设计阶段死锁：允许 write 写入设计文档 docs/design.md
+   * P0: Dynamic tool pruning (Stage Granular Tool Collection Analysis)
+   * Prevent deadlocks during the design phase:allow write Write design documents docs/design.md
    */
   public resolvePrunedToolsForStage(
     stageKindOrId?: string,
@@ -166,10 +166,10 @@ export class GracefulDegradationMatrix {
         break;
     }
 
-    // 若 stage 显式声明了允许的高阶工具或受限工具，以显式声明与基线交集/并集为准
+    // like stage Explicit declaration of allowed higher-order tools or restricted tools,Intersect with the baseline by explicitly declaring/The union shall prevail
     let mergedAllowed = Array.from(new Set([...baseAllowed, ...stageAllowedTools]));
     if (stageAllowedTools && stageAllowedTools.length > 0) {
-      // 保证显式声明的高级工具（如 workflow / goal_complete 等）必被激活
+      // Advanced tools to ensure explicit declarations(like workflow / goal_complete wait)Must be activated
       mergedAllowed = Array.from(new Set([...stageAllowedTools, ...baseAllowed.filter(b => ["read", "grep", "find", "ls"].includes(b))]));
     }
     return {

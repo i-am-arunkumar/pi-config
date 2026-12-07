@@ -4,7 +4,7 @@ export interface McpToolBinding {
   server: string;
   tool: string;
   reason: string;
-  template: string; // 标准调用示例，如 mcp({ server: "playwright", tool: "screenshot", args: { path: "preview.png" } })
+  template: string; // Standard call example,like mcp({ server: "playwright", tool: "screenshot", args: { path: "preview.png" } })
 }
 
 export interface DistilledSkillContract {
@@ -28,8 +28,8 @@ export interface CapabilityItem {
   tags?: string[];
   costLevel?: "$0" | "$1" | "$2" | "$3";
   bindingReason?: string;
-  filePath?: string; // 物理路径 (针对 SKILL.md 或 prompt 模板)
-  methods?: string[]; // 暴露的具体方法/命令列表 (针对 MCP Server 或插件)
+  filePath?: string; // physical path (against SKILL.md or prompt template)
+  methods?: string[]; // Specific methods of exposure/command list (against MCP Server or plugin)
 }
 
 export type ProjectType =
@@ -74,7 +74,7 @@ export interface ProjectFingerprint {
   topLevelDirs: string[];
   coreDependencies: string[];
   gitBranch?: string;
-  activeModifiedPaths?: string[]; // Git 变更集中度与受影响模块
+  activeModifiedPaths?: string[]; // Git Change concentration and affected modules
   language?: string;
 }
 
@@ -87,7 +87,7 @@ export interface EcosystemTaxonomy {
   prompts: CapabilityItem[];
   mcps?: CapabilityItem[];
   tools?: CapabilityItem[];
-  availableToolNames?: string[]; // 真实存在且注册的工具名称清单 (来自 pi.getAllTools)
+  availableToolNames?: string[]; // List of real existing and registered tool names (from pi.getAllTools)
   summaryByLayer: Record<LayerType, number>;
 }
 
@@ -182,7 +182,7 @@ export interface BlueprintStage {
   roleProfile: string;
   coreObjective: string;
   mode?: StageExecutionMode;
-  dependsOn?: string[]; // DAG 依赖前置阶段 ID 列表
+  dependsOn?: string[]; // DAG Dependency pre-phase ID list
   subagentDispatch?: {
     enabled?: boolean;
     agentName?: string;
@@ -207,14 +207,14 @@ export interface BlueprintStage {
   proactiveInquiryPrompt?: string;
   previewUrl?: string;
   previewCommand?: string;
-  isReviewStage?: boolean; // 是否属于独立审查/验收阶段 (触发冷启动审阅与 Diff 物理隔离)
+  isReviewStage?: boolean; // Is it an independent review?/acceptance stage (Trigger cold start review with Diff physical isolation)
   reviewIsolation?: {
     enabled: boolean;
     requireColdStart?: boolean;
     diffOnlyContext?: boolean;
   };
-  mcpToolBindings?: McpToolBinding[]; // 深度方法级 MCP 绑定与调用模版
-  skillContract?: DistilledSkillContract; // 深度蒸馏的 Skill SOP 契约
+  mcpToolBindings?: McpToolBinding[]; // deep method level MCP Binding and calling templates
+  skillContract?: DistilledSkillContract; // Deeply distilled Skill SOP contract
 }
 
 export interface DAGWave {
@@ -296,17 +296,17 @@ export interface SessionPlanState {
   snapshots?: Record<number, StageSnapshot>;
   dynamicTargetFiles?: string[];
   changedFiles?: string[];
-  retryCount?: number; // 当前阶段自愈重试计数 (0..3)
-  shadowHeadCommit?: string; // 初始/阶段影子快照
+  retryCount?: number; // Current stage self-healing retry count (0..3)
+  shadowHeadCommit?: string; // initial/Stage shadow snapshot
   shadowCommitHash?: string;
-  customDirectives?: string[]; // 用户动态追加的最高优先级需求
+  customDirectives?: string[]; // The highest priority requirement dynamically added by the user
 }
 
 export interface RecommendedPackageItem {
   name: string;
   source: string; // e.g. "npm:@community/pi-git-guard" or "git:github.com/user/repo"
   description: string;
-  leverageReason: string; // 为什么推荐它，能帮用户省下什么
+  leverageReason: string; // Why recommend it,What can help users save?
   stars?: number;
   official?: boolean;
 }
@@ -336,6 +336,6 @@ export type ArchitectNavigatorResult =
       };
       selectedPlan?: "A" | "B";
       customRequirements?: string[];
-      autoProceed?: boolean; // 是否一键极速开工
+      autoProceed?: boolean; // Whether to start work quickly with one click
     }
   | null;

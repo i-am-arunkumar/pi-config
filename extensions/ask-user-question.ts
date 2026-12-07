@@ -1,4 +1,4 @@
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@mariozechner/pi-coding-agent";
 import {
 	Editor,
 	type EditorTheme,
@@ -565,6 +565,74 @@ function withUILock<T>(fn: () => Promise<T>): Promise<T> {
 	return sharedUiLock.withLock(fn);
 }
 
+// Report the entire question flow, including transitions between its dialogs.
+// Native ui_prompt events are still emitted by Pi; the reporter tracks both independently.
+async function withQuestionEvents<T>(pi: ExtensionAPI, id: string, label: string, sessionId: string, fn: () => Promise<T>): Promise<T> {
+	const emit = (active: boolean) => {
+		try { pi.events.emit("herdr:blocked", { active, id, label, sessionId }); }
+		catch { /* Status reporting must never prevent answering a question. */ }
+	};
+	emit(true);
+	try { return await fn(); }
+	finally { emit(false); }
+}
+
+export interface UserQuestionParams {
+	question: string;
+	details?: string;
+	options?: Array<{ label: string; value?: string; description?: string }>;
+	multiSelect?: boolean;
+}
+
+// Shared UI entrypoint for permission gates. Does not issue a recursive tool call.
+export async function promptUserQuestion(
+	pi: ExtensionAPI,
+	ctx: ExtensionContext,
+	params: UserQuestionParams,
+	signal?: AbortSignal,
+	_toolCallId = "permission-" + Date.now() + "-" + Math.random().toString(36).slice(2),
+) {
+	const options = normalizeOptions(params.options);
+	const context = params.details?.trim() || undefined;
+	const mode: AskUserQuestionMode = options.length === 0 ? "text" : params.multiSelect ? "multi-select" : "single-select";
+
+	if (signal?.aborted) {
+		return cancelledResult(params.question, mode, context);
+	}
+
+	if (!ctx.hasUI) {
+		return unavailableResult(params.question, mode, "ask_user_question requires interactive mode UI", context);
+	}
+
+	return withUILock(() => withQuestionEvents(pi, _toolCallId, params.question, ctx.sessionManager.getSessionId(), async () => {
+		if (signal?.aborted) return cancelledResult(params.question, mode, context);
+		if (mode === "text") {
+			const editorTitle = context ? `${params.question}\n\n${context}` : params.question;
+			const answer = await ctx.ui.editor(editorTitle);
+			if (answer === undefined) {
+				return cancelledResult(params.question, mode, context);
+			}
+			return buildResult(params.question, context, mode, [
+				{ type: "text", label: answer.trim(), value: answer.trim() },
+			]);
+		}
+
+		if (mode === "single-select") {
+			const answer = await askSingleChoice(ctx, params.question, context, options);
+			if (!answer) {
+				return cancelledResult(params.question, mode, context);
+			}
+			return buildResult(params.question, context, mode, [answer]);
+		}
+
+		const answers = await askMultiChoice(ctx, params.question, context, options);
+		if (!answers) {
+			return cancelledResult(params.question, mode, context);
+		}
+		return buildResult(params.question, context, mode, answers);
+	}));
+}
+
 export default function askUserQuestion(pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "ask_user_question",
@@ -585,44 +653,7 @@ export default function askUserQuestion(pi: ExtensionAPI) {
 		parameters: AskUserQuestionParams,
 
 		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-			const options = normalizeOptions(params.options);
-			const context = params.details?.trim() || undefined;
-			const mode: AskUserQuestionMode = options.length === 0 ? "text" : params.multiSelect ? "multi-select" : "single-select";
-
-			if (signal?.aborted) {
-				return cancelledResult(params.question, mode, context);
-			}
-
-			if (!ctx.hasUI) {
-				return unavailableResult(params.question, mode, "ask_user_question requires interactive mode UI", context);
-			}
-
-			return withUILock(async () => {
-				if (mode === "text") {
-					const editorTitle = context ? `${params.question}\n\n${context}` : params.question;
-					const answer = await ctx.ui.editor(editorTitle);
-					if (answer === undefined) {
-						return cancelledResult(params.question, mode, context);
-					}
-					return buildResult(params.question, context, mode, [
-						{ type: "text", label: answer.trim(), value: answer.trim() },
-					]);
-				}
-
-				if (mode === "single-select") {
-					const answer = await askSingleChoice(ctx, params.question, context, options);
-					if (!answer) {
-						return cancelledResult(params.question, mode, context);
-					}
-					return buildResult(params.question, context, mode, [answer]);
-				}
-
-				const answers = await askMultiChoice(ctx, params.question, context, options);
-				if (!answers) {
-					return cancelledResult(params.question, mode, context);
-				}
-				return buildResult(params.question, context, mode, answers);
-			});
+			return promptUserQuestion(pi, ctx, params, signal, _toolCallId);
 		},
 
 		renderCall(args, theme) {

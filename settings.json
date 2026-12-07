@@ -1,8 +1,30 @@
 {
-  "lastChangelogVersion": "1.4.0",
+  "lastChangelogVersion": "1.5.0",
   "theme": "opencode-black",
   "deviceId": "c67eb92a-3c76-4be0-bce6-539d0b9d7d04",
   "defaultProvider": "openai",
   "defaultModel": "gpt-6.1-sol",
-  "packages": []
+  "packages": [
+    "npm:pi-context-view",
+    "npm:pi-md-export"
+  ],
+  "skills": [
+    "./extensions/pi-herdr/skills"
+  ],
+  "defaultTools": [
+    "+codemode"
+  ],
+  "codemode": {
+    "mode": "on"
+  },
+  "modelThinkingLevels": {
+    "openai/gpt-6.1-sol": "medium"
+  },
+  "tuiMode": "fullscreen",
+  "extensionChangelogVersions": {
+    "{\"source\":\"npm:pi-context-view\",\"scope\":\"user\"}": "0.8.3"
+  },
+  "markdown": {
+    "mermaid": "streaming"
+  }
 }

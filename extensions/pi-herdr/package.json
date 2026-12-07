@@ -1,0 +1,25 @@
+{
+  "name": "pi-herdr",
+  "version": "0.3.3-local.1",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Locally maintained Herdr integration for Pi.",
+  "pi": {
+    "extensions": [
+      "./dist/index.ts"
+    ],
+    "skills": [
+      "./skills"
+    ]
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "diff": "8.0.4",
+    "grok-mermaid": "0.2.3"
+  }
+}

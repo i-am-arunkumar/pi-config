@@ -1,8 +1,15 @@
 {
-  "lastChangelogVersion": "1.4.0",
+  "lastChangelogVersion": "1.7.0",
   "theme": "opencode-black",
   "deviceId": "c67eb92a-3c76-4be0-bce6-539d0b9d7d04",
-  "defaultProvider": "openai",
-  "defaultModel": "gpt-6.1-sol",
-  "packages": []
+  "defaultProvider": "openai-codex",
+  "defaultModel": "gpt-6-luna",
+  "packages": [
+    "npm:pi-markdown-preview"
+  ],
+  "extensionChangelogVersions": {},
+  "hideThinkingBlock": true,
+  "terminal": {
+    "showTerminalProgress": true
+  }
 }

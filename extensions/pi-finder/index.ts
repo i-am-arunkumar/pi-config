@@ -1,14 +1,18 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
+  statSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 type StoredBookmark = {
   kind: "session" | "entry";
@@ -28,7 +32,10 @@ type FinderEntry = {
   role?: string;
   text: string;
   label?: string;
-  message?: any;
+  sessionId?: string;
+  sessionFile?: string;
+  sessionCwd?: string;
+  sessionName?: string;
 };
 
 type FinderSession = {
@@ -43,13 +50,18 @@ type FinderSession = {
   assistantCount: number;
 };
 
-const AGENT_DIR = join(homedir(), ".pi", "agent");
+const AGENT_DIR = getAgentDir();
 const STORE_DIR = join(AGENT_DIR, "pi-finder");
 const STORE_FILE = join(STORE_DIR, "bookmarks.json");
-const PISESH_FAVORITES_FILE = join(AGENT_DIR, "favorites.json");
-const PISESH_META_FILE = join(AGENT_DIR, "pisesh-meta.json");
+const INDEX_FILE = join(STORE_DIR, "index.json");
+const INDEX_TEMP_FILE = join(STORE_DIR, `index.json.tmp-${process.pid}`);
+const INDEX_VERSION = 1;
 const MAX_SESSIONS = 2500;
 const MAX_PREVIEW = 900;
+
+const finderRuntime = globalThis as typeof globalThis & {
+  __piFinderPendingSessionName?: { sessionId: string; name: string };
+};
 
 function textOf(content: unknown): string {
   if (typeof content === "string") return content;
@@ -99,11 +111,16 @@ function walk(dir: string, output: string[]): void {
   }
 }
 
-function sessionFiles(): string[] {
+function sessionFiles(sessionDir = join(AGENT_DIR, "sessions")): string[] {
   const files: string[] = [];
-  walk(join(homedir(), ".pi", "agent", "sessions"), files);
-  walk(join(homedir(), ".pi", "agent", "sessions-archive"), files);
-  return files.slice(0, MAX_SESSIONS);
+  const defaultSessions = join(AGENT_DIR, "sessions");
+  const defaultArchive = join(AGENT_DIR, "sessions-archive");
+  // Pi's default getSessionDir() is project-specific (sessions/<project-slug>),
+  // not the sessions root. Scan the whole root so Finder includes other projects.
+  for (const root of new Set([defaultSessions, sessionDir, defaultArchive].map((root) => resolve(root)))) {
+    walk(root, files);
+  }
+  return [...new Set(files)].slice(0, MAX_SESSIONS);
 }
 
 function parseSession(file: string): FinderSession | undefined {
@@ -137,7 +154,6 @@ function parseSession(file: string): FinderSession | undefined {
       role,
       text,
       label: labels.get(entry.id),
-      message,
     });
   }
 
@@ -156,42 +172,53 @@ function parseSession(file: string): FinderSession | undefined {
   };
 }
 
-function allSessions(): FinderSession[] {
-  const sessions = sessionFiles()
-    .map(parseSession)
-    .filter((session): session is FinderSession => Boolean(session));
+type IndexedSession = { size: number; mtimeMs: number; session: FinderSession };
+type SessionIndex = { version: number; sessions: Record<string, IndexedSession> };
 
-  // Preserve pisesh favorites and manual titles when consolidating its picker
-  // into Finder. Native Pi session names always take precedence.
-  let legacyFavorites: string[] = [];
-  let legacyOverrides: Record<string, { title?: string }> = {};
+function loadSessionIndex(): SessionIndex {
   try {
-    const raw = JSON.parse(readFileSync(PISESH_FAVORITES_FILE, "utf8"));
-    if (Array.isArray(raw.ids)) legacyFavorites = raw.ids.filter((id: unknown) => typeof id === "string");
+    const index = JSON.parse(readFileSync(INDEX_FILE, "utf8")) as SessionIndex;
+    if (index.version === INDEX_VERSION && index.sessions && typeof index.sessions === "object") return index;
   } catch {}
-  try {
-    const raw = JSON.parse(readFileSync(PISESH_META_FILE, "utf8"));
-    if (raw.overrides && typeof raw.overrides === "object") legacyOverrides = raw.overrides;
-  } catch {}
+  return { version: INDEX_VERSION, sessions: {} };
+}
 
-  const bookmarks = loadBookmarks();
-  let changed = false;
-  for (const session of sessions) {
-    if (!session.name && legacyOverrides[session.id]?.title) {
-      session.name = legacyOverrides[session.id]!.title;
-    }
-    if (legacyFavorites.includes(session.id) && !isBookmarked(bookmarks, { kind: "session", sessionId: session.id })) {
-      bookmarks.push({
-        kind: "session", sessionFile: session.file, sessionId: session.id,
-        label: session.name || shorten(session.entries.find((entry) => entry.role === "user")?.text || "session", 80),
-        createdAt: new Date().toISOString(),
-        preview: shorten(session.entries.find((entry) => entry.role === "user")?.text || "", 500),
-        cwd: session.cwd,
-      });
-      changed = true;
+function saveSessionIndex(index: SessionIndex): void {
+  mkdirSync(STORE_DIR, { recursive: true });
+  try {
+    writeFileSync(INDEX_TEMP_FILE, `${JSON.stringify(index)}\n`, "utf8");
+    renameSync(INDEX_TEMP_FILE, INDEX_FILE);
+  } catch {
+    try { writeFileSync(INDEX_FILE, `${JSON.stringify(index)}\n`, "utf8"); } catch {}
+    try { unlinkSync(INDEX_TEMP_FILE); } catch {}
+  }
+}
+
+function allSessions(sessionDir = join(AGENT_DIR, "sessions")): FinderSession[] {
+  const files = sessionFiles(sessionDir);
+  const previous = loadSessionIndex();
+  const indexed: Record<string, IndexedSession> = {};
+  const sessions: FinderSession[] = [];
+  let indexChanged = Object.keys(previous.sessions).length !== files.length;
+
+  for (const file of files) {
+    try {
+      const stat = statSync(file);
+      const cached = previous.sessions[file];
+      let session = cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs
+        ? cached.session
+        : parseSession(file);
+      if (!cached || cached.size !== stat.size || cached.mtimeMs !== stat.mtimeMs) indexChanged = true;
+      if (!session) continue;
+      indexed[file] = { size: stat.size, mtimeMs: stat.mtimeMs, session };
+      sessions.push(session);
+    } catch {
+      // Ignore files that disappear or become unreadable during the scan.
+      indexChanged = true;
     }
   }
-  if (changed) saveBookmarks(bookmarks);
+  if (indexChanged) saveSessionIndex({ version: INDEX_VERSION, sessions: indexed });
+
   return sessions.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
 }
 
@@ -248,7 +275,7 @@ function sessionTableRow(session: FinderSession, bookmarks: StoredBookmark[], wi
   const dateWidth = Math.max(10, Math.floor(width * 0.22));
   const countsWidth = Math.max(8, width - titleWidth - dateWidth - 6);
   const star = isBookmarked(bookmarks, { kind: "session", sessionId: session.id }) ? "★" : "☆";
-  const title = `${session.parentSession ? "[FORK] " : ""}${session.name || shorten(session.entries.find((e) => e.role === "user")?.text || "Untitled session", 100)}`;
+  const title = `${session.parentSession ? "[CHILD] " : ""}${session.name || shorten(session.entries.find((e) => e.role === "user")?.text || "Untitled session", 100)}`;
   const date = session.timestamp ? new Date(session.timestamp).toLocaleDateString() : "—";
   const counts = `${session.userCount} user · ${session.assistantCount} agent`;
   return `${tableCell(`${star} ${title}`, titleWidth)} │ ${tableCell(date, dateWidth)} │ ${tableCell(counts, countsWidth)}`;
@@ -306,15 +333,19 @@ async function runFinderTui(
     return;
   }
 
-  const sessions = options.sessions ?? allSessions();
+  const sessions = options.sessions ?? allSessions(ctx.sessionManager.getSessionDir());
   const initialEntries = options.entries;
+  const currentDirectory = ctx.cwd || ctx.sessionManager.getCwd();
   await ctx.ui.custom<void>((tui: any, theme: any, keybindings: any, done: (value: void) => void) => {
     let mode: "sessions" | "messages" | "detail" = initialEntries ? "messages" : "sessions";
+    let activeView: "sessions" | "current-dir" | "messages" = initialEntries ? "messages" : "sessions";
     let query = options.initialQuery ?? "";
     let filtering = query.length > 0;
+    let starredOnly = false;
     let selected = 0;
     let scroll = 0;
     let currentSession = options.session;
+    let viewingAllMessages = false;
     let currentEntry: FinderEntry | undefined;
     let cachedWidth: number | undefined;
     let cachedLines: string[] | undefined;
@@ -327,17 +358,39 @@ async function runFinderTui(
     const matches = (value: string, needle: string) =>
       !needle || value.toLocaleLowerCase().includes(needle.toLocaleLowerCase());
 
-    const visibleSessions = () => sessions.filter((session) =>
-      matches(
-        `${session.name ?? ""} ${session.parentSession ?? ""} ${session.cwd} ${session.entries.map((entry) => entry.text).join(" ")}`,
-        query,
-      ),
-    );
+    const visibleSessions = () => {
+      const bookmarks = loadBookmarks();
+      return sessions.filter((session) =>
+        (activeView !== "current-dir" || (session.cwd && resolve(session.cwd) === resolve(currentDirectory))) &&
+        (!starredOnly || isBookmarked(bookmarks, { kind: "session", sessionId: session.id })) &&
+        matches(
+          `${session.name ?? ""} ${session.parentSession ?? ""} ${session.cwd} ${session.entries.map((entry) => entry.text).join(" ")}`,
+          query,
+        ),
+      );
+    };
 
     const visibleEntries = () => {
-      const source = initialEntries ?? currentSession?.entries ?? [];
-      return source.filter((entry) => matches(`${entry.role} ${entry.text}`, query));
+      const source = initialEntries ?? (currentSession && !viewingAllMessages ? currentSession.entries : (mode === "messages"
+        ? sessions.flatMap((session) => session.entries.map((entry) => ({
+            ...entry,
+            sessionId: session.id,
+            sessionFile: session.file,
+            sessionCwd: session.cwd,
+            sessionName: session.name,
+          })))
+        : []));
+      const bookmarks = loadBookmarks();
+      return source.filter((entry) =>
+        (!starredOnly || isBookmarked(bookmarks, {
+          kind: "entry",
+          sessionId: viewingAllMessages && entry.sessionId ? entry.sessionId : currentSession?.id || entry.sessionId || "",
+          entryId: entry.id,
+        })) && matches(`${entry.role} ${entry.text} ${entry.sessionName ?? ""} ${entry.sessionCwd ?? ""}`, query),
+      );
     };
+
+    const isTopLevel = () => !initialEntries && (!currentSession || viewingAllMessages);
 
     const listLength = () => mode === "sessions" ? visibleSessions().length : visibleEntries().length;
 
@@ -361,6 +414,7 @@ async function runFinderTui(
         const session = visibleSessions()[selected];
         if (!session) return;
         currentSession = session;
+        viewingAllMessages = false;
         mode = "messages";
         query = "";
         selected = 0;
@@ -368,6 +422,9 @@ async function runFinderTui(
       } else if (mode === "messages") {
         currentEntry = visibleEntries()[selected];
         if (!currentEntry) return;
+        if (viewingAllMessages && currentEntry.sessionId) {
+          currentSession = sessions.find((session) => session.id === currentEntry!.sessionId);
+        }
         mode = "detail";
         scroll = 0;
       }
@@ -392,21 +449,24 @@ async function runFinderTui(
         });
       } else {
         const entry = mode === "detail" ? currentEntry : visibleEntries()[selected];
-        if (!entry || !currentSession) return;
+        const entrySession = (viewingAllMessages && entry?.sessionId
+          ? sessions.find((session) => session.id === entry.sessionId)
+          : undefined) ?? currentSession;
+        if (!entry || !entrySession) return;
         const existing = bookmarks.find(
-          (item) => item.kind === "entry" && item.sessionId === currentSession!.id && item.entryId === entry.id,
+          (item) => item.kind === "entry" && item.sessionId === entrySession.id && item.entryId === entry.id,
         );
         toggleBookmark({
           kind: "entry",
-          sessionFile: currentSession.file,
-          sessionId: currentSession.id,
+          sessionFile: entrySession.file,
+          sessionId: entrySession.id,
           entryId: entry.id,
           label: existing?.label || `${entry.role}-${new Date().toISOString().slice(0, 10)}`,
           createdAt: existing?.createdAt || new Date().toISOString(),
           preview: shorten(entry.text, 500),
-          cwd: currentSession.cwd,
+          cwd: entrySession.cwd,
         });
-        if (currentSession.file === ctx.sessionManager.getSessionFile()) {
+        if (entrySession.file === ctx.sessionManager.getSessionFile()) {
           pi.setLabel(entry.id, existing ? undefined : (existing?.label || `${entry.role}-${new Date().toISOString().slice(0, 10)}`));
         }
       }
@@ -420,13 +480,20 @@ async function runFinderTui(
       const lines: string[] = [];
       const bookmarks = loadBookmarks();
       const title = options.title || "Pi Finder";
+      const topLevel = isTopLevel() && mode !== "detail";
       const help = mode === "detail"
         ? "↑↓ scroll   s star/unstar   ←/esc back"
         : mode === "sessions"
-          ? "/ filter   ↑↓ move   enter open   s star   r resume   esc close"
-          : "/ filter   ↑↓ move   enter preview   s star   ←/esc back";
+          ? `${topLevel ? "Tab / click tab: cycle views   " : ""}/ filter   f starred ${starredOnly ? "on" : "off"}   ↑↓ move   enter open   alt+s star   r resume   x delete`
+          : `${topLevel ? "Tab / click tab: cycle views   " : ""}/ filter   f starred ${starredOnly ? "on" : "off"}   ↑↓ move   enter preview   alt+s star`;
       lines.push(theme.fg("accent", `${title}${filtering ? `  /${query}` : query ? `  [${query}]` : ""}`));
       lines.push(theme.fg("dim", help));
+      if (topLevel) {
+        const allTab = activeView === "sessions" ? "[All sessions]" : " All sessions ";
+        const hereTab = activeView === "current-dir" ? "[This directory]" : " This directory ";
+        const messagesTab = activeView === "messages" ? "[Messages]" : " Messages ";
+        lines.push(theme.fg("accent", `${allTab}  ${hereTab}  ${messagesTab}`));
+      }
       lines.push(theme.fg("dim", "─".repeat(Math.max(1, Math.min(width, 120)))));
       if (mode === "sessions") {
         const tableWidth = width - 2;
@@ -457,15 +524,27 @@ async function runFinderTui(
           if (mode === "sessions") {
             label = sessionTableRow(item, bookmarks, width - 2);
           } else {
-            label = entryLabel(item, bookmarks, currentSession?.id || "");
+            const entrySessionId = currentSession?.id || item.sessionId || "";
+            const entryText = entryLabel(item, bookmarks, entrySessionId);
+            label = viewingAllMessages && item.sessionName
+              ? `${tableCell(item.sessionName, Math.max(8, Math.floor(width * 0.22)))} │ ${entryText}`
+              : entryText;
           }
           lines.push(theme.fg(active ? "accent" : "text", `${active ? "❯" : " "} ${label}`));
         }
         if (!items.length) lines.push(theme.fg("muted", "No matches"));
         lines.push("");
+        const previewEntry = mode === "sessions"
+          ? undefined
+          : visibleEntries()[selected];
+        const selectedSession = mode === "sessions" ? visibleSessions()[selected] : undefined;
         const preview = mode === "sessions"
-          ? visibleSessions()[selected]?.entries.find((entry) => entry.role === "assistant")?.text || visibleSessions()[selected]?.entries[0]?.text || ""
-          : visibleEntries()[selected]?.text || "";
+          ? selectedSession?.entries.find((entry) => entry.role === "assistant")?.text || selectedSession?.entries[0]?.text || ""
+          : previewEntry?.text || "";
+        if (selectedSession) lines.push(theme.fg("muted", `Session ID: ${selectedSession.id}`));
+        if (mode === "messages" && viewingAllMessages && previewEntry) {
+          lines.push(theme.fg("muted", `From: ${previewEntry.sessionName || previewEntry.sessionId || "session"}`));
+        }
         lines.push(theme.fg("dim", "Preview"));
         lines.push(...renderTextLines(preview, width, 3));
         lines.push(theme.fg("dim", `${items.length} result${items.length === 1 ? "" : "s"}`));
@@ -480,9 +559,49 @@ async function runFinderTui(
     return {
       render,
       invalidate,
+      handleMouse(event: any) {
+        if (event.type === "wheel") {
+          if (mode === "detail") scroll = Math.max(0, scroll + (event.wheelDelta ?? 0));
+          else move((event.wheelDelta ?? 0) < 0 ? -1 : 1);
+          invalidate();
+          tui.requestRender();
+          return { handled: true };
+        }
+        if (event.type !== "click") return;
+        if (mode === "detail") return;
+        if (isTopLevel() && mode !== "detail" && event.y === 2) {
+          activeView = event.x < 16 ? "sessions" : event.x < 34 ? "current-dir" : "messages";
+          mode = activeView === "messages" ? "messages" : "sessions";
+          currentSession = undefined;
+          viewingAllMessages = activeView === "messages";
+          selected = 0;
+          scroll = 0;
+          query = "";
+          filtering = false;
+          invalidate();
+          tui.requestRender();
+          return { handled: true };
+        }
+        const firstRow = isTopLevel() ? (mode === "sessions" ? 5 : 4) : 3;
+        const row = event.y - firstRow + scroll;
+        if (row < 0 || row >= listLength()) return;
+        selected = row;
+        if ((event.clickCount ?? 1) >= 2) selectCurrent();
+        else {
+          invalidate();
+          tui.requestRender();
+        }
+        return { handled: true, focus: true };
+      },
       handleInput(data: string) {
-        // Slash explicitly enters filter mode, leaving s/r available for actions.
-        // Printable keys outside filter mode never leak into Pi's cancel bindings.
+        // Alt+S is kept separate from printable `s`, which remains searchable.
+        // TUI terminals commonly encode Alt+key as ESC followed by the key.
+        if (data === "\x1bs" || data === "\x1bS") {
+          toggleCurrent();
+          return;
+        }
+        // Slash explicitly enters filter mode; printable keys outside filter mode
+        // never leak into Pi's cancel bindings.
         if (data === "\x1b" || (data.length > 1 && keybindings.matches(data, "tui.select.cancel"))) {
           if (filtering) {
             filtering = false;
@@ -498,6 +617,9 @@ async function runFinderTui(
             tui.requestRender();
           } else if (mode === "messages" && !initialEntries) {
             mode = "sessions";
+            if (activeView === "messages") activeView = "sessions";
+            currentSession = undefined;
+            viewingAllMessages = false;
             query = "";
             selected = 0;
             invalidate();
@@ -507,7 +629,18 @@ async function runFinderTui(
           }
           return;
         }
-        if (keybindings.matches(data, "tui.select.up")) {
+        if (isTopLevel() && data === "\t") {
+          activeView = activeView === "sessions" ? "current-dir" : activeView === "current-dir" ? "messages" : "sessions";
+          mode = activeView === "messages" ? "messages" : "sessions";
+          currentSession = undefined;
+          viewingAllMessages = activeView === "messages";
+          selected = 0;
+          scroll = 0;
+          query = "";
+          filtering = false;
+          invalidate();
+          tui.requestRender();
+        } else if (keybindings.matches(data, "tui.select.up")) {
           if (mode === "detail") scroll = Math.max(0, scroll - 1);
           else move(-1);
         } else if (keybindings.matches(data, "tui.select.down")) {
@@ -522,8 +655,25 @@ async function runFinderTui(
           scroll = 0;
           invalidate();
           tui.requestRender();
-        } else if (!filtering && (data === "s" || data === "S")) {
-          toggleCurrent();
+        } else if (!filtering && (data === "f" || data === "F") && mode !== "detail") {
+          starredOnly = !starredOnly;
+          selected = 0;
+          scroll = 0;
+          invalidate();
+          tui.requestRender();
+        } else if (!filtering && mode === "sessions" && (data === "x" || data === "X")) {
+          const session = visibleSessions()[selected];
+          if (session) {
+            void deleteSessionFromFinder(ctx, session).then((deleted) => {
+              if (!deleted) return;
+              const index = sessions.findIndex((item) => item.id === session.id);
+              if (index >= 0) sessions.splice(index, 1);
+              selected = Math.min(selected, Math.max(0, visibleSessions().length - 1));
+              scroll = Math.min(scroll, selected);
+              invalidate();
+              tui.requestRender();
+            });
+          }
         } else if (!filtering && data === "r" && mode === "sessions") {
           const session = visibleSessions()[selected];
           if (session) void (ctx.switchSession as any)(session.file, { cwdOverride: session.cwd }).then(() => done(undefined));
@@ -598,16 +748,105 @@ async function browseEntries(ctx: any, session: FinderSession, onlyAssistant = f
   }
 }
 
-async function browseSession(ctx: any, session: FinderSession): Promise<void> {
+async function renameSessionInFinder(pi: ExtensionAPI, ctx: any, session: FinderSession): Promise<void> {
+  const currentFile = ctx.sessionManager.getSessionFile();
+  if (session.file !== currentFile) {
+    const confirmed = await ctx.ui.confirm(
+      "Naming another session uses Pi's native /name behavior and will switch to that session. Continue?",
+      session.name || displayPath(session.file),
+    );
+    if (!confirmed) return;
+  }
+  const name = await ctx.ui.input("Session name (Pi /name)", session.name || "");
+  if (!name?.trim()) return;
+  const normalizedName = name.trim();
+  if (session.file === currentFile) {
+    pi.setSessionName(normalizedName);
+    ctx.ui.notify(`Session name set: ${pi.getSessionName() ?? normalizedName}`, "info");
+    return;
+  }
+
+  const pending = { sessionId: session.id, name: normalizedName };
+  finderRuntime.__piFinderPendingSessionName = pending;
+  try {
+    const result = await ctx.switchSession(session.file, { cwdOverride: session.cwd });
+    if (result?.cancelled && finderRuntime.__piFinderPendingSessionName === pending) {
+      finderRuntime.__piFinderPendingSessionName = undefined;
+      ctx.ui.notify("Session switch cancelled; name was not changed.", "info");
+    }
+  } catch (error) {
+    if (finderRuntime.__piFinderPendingSessionName === pending) finderRuntime.__piFinderPendingSessionName = undefined;
+    ctx.ui.notify(`Could not switch sessions: ${error instanceof Error ? error.message : String(error)}`, "error");
+  }
+}
+
+async function deleteSessionFromFinder(ctx: any, session: FinderSession): Promise<boolean> {
+  const sessionFile = resolve(session.file);
+  if (sessionFile === resolve(ctx.sessionManager.getSessionFile() || "")) {
+    ctx.ui.notify("The active session cannot be deleted. Switch to another session first.", "warning");
+    return false;
+  }
+  if (!sessionFile.endsWith(".jsonl")) {
+    ctx.ui.notify("Refusing to delete a file that is not a Pi session JSONL.", "error");
+    return false;
+  }
+  const roots = [
+    join(AGENT_DIR, "sessions"),
+    join(AGENT_DIR, "sessions-archive"),
+    ctx.sessionManager.getSessionDir(),
+  ].map((root: string) => resolve(root));
+  const managed = roots.some((root) => {
+    const relativeFile = relative(root, sessionFile);
+    return relativeFile !== "" && relativeFile !== ".." && !relativeFile.startsWith(`..${sep}`) && !isAbsolute(relativeFile);
+  });
+  if (!managed) {
+    ctx.ui.notify("Refusing to delete a session outside Pi's configured session directories.", "error");
+    return false;
+  }
+  try {
+    const stat = lstatSync(sessionFile);
+    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error("not a regular session file");
+  } catch {
+    ctx.ui.notify("The session file is missing or is not a regular file.", "warning");
+    return false;
+  }
+  const confirmed = await ctx.ui.confirm(
+    "Permanently delete this session? This cannot be undone.",
+    `${session.name || session.id}
+${displayPath(sessionFile)}`,
+  );
+  if (!confirmed) return false;
+
+  try {
+    unlinkSync(sessionFile);
+    const bookmarks = loadBookmarks();
+    const remainingBookmarks = bookmarks.filter((bookmark) => bookmark.sessionId !== session.id);
+    if (remainingBookmarks.length !== bookmarks.length) saveBookmarks(remainingBookmarks);
+    const index = loadSessionIndex();
+    if (index.sessions[sessionFile]) {
+      delete index.sessions[sessionFile];
+      saveSessionIndex(index);
+    }
+    ctx.ui.notify(`Deleted session ${session.id}`, "info");
+    return true;
+  } catch (error) {
+    ctx.ui.notify(`Could not delete session: ${error instanceof Error ? error.message : String(error)}`, "error");
+    return false;
+  }
+}
+
+async function browseSession(pi: ExtensionAPI, ctx: any, session: FinderSession): Promise<void> {
   while (true) {
     const bookmarks = loadBookmarks();
     const action = await ctx.ui.select(
-      `${session.parentSession ? "[FORKED SESSION] " : ""}${session.name || "Session"}\n${session.parentSession ? `Forked from: ${displayPath(session.parentSession)}\n` : ""}${displayPath(session.file)}\n${session.cwd}`,
+      `${session.parentSession ? "[DERIVED SESSION] " : ""}${session.name || "Session"}\n${session.parentSession ? `Parent session: ${displayPath(session.parentSession)}\n` : ""}${displayPath(session.file)}\n${session.cwd}`,
       [
         "Browse all messages",
         "Browse agent responses",
         "Search within this session",
-        "Rename with Pi /name",
+        ...(session.parentSession ? ["Open parent session"] : []),
+        "Set session name with Pi /name",
+        "Delete session",
         isBookmarked(bookmarks, { kind: "session", sessionId: session.id }) ? "Unstar session" : "Star session",
         "Resume session",
         "Back",
@@ -616,17 +855,14 @@ async function browseSession(ctx: any, session: FinderSession): Promise<void> {
     if (!action || action === "Back") return;
     if (action === "Browse all messages") await browseEntries(ctx, session);
     else if (action === "Browse agent responses") await browseEntries(ctx, session, true);
-    else if (action === "Rename with Pi /name") {
-      if (session.file !== ctx.sessionManager.getSessionFile()) {
-        ctx.ui.notify("Resume this session first, then use Pi's native /name command to rename it.", "info");
-      } else {
-        const currentName = ctx.sessionManager.getSessionName?.() ?? "";
-        const name = await ctx.ui.input("Session name (same behavior as /name)", currentName);
-        if (name?.trim()) {
-          pi.setSessionName(name.trim());
-          ctx.ui.notify(`Session name set: ${pi.getSessionName() ?? name.trim()}`, "info");
-        }
-      }
+    else if (action === "Open parent session") {
+      const parent = session.parentSession ? parseSession(session.parentSession) : undefined;
+      if (parent) await browseSession(pi, ctx, parent);
+      else ctx.ui.notify("The parent session file could not be found.", "warning");
+    } else if (action === "Set session name with Pi /name") {
+      await renameSessionInFinder(pi, ctx, session);
+    } else if (action === "Delete session") {
+      if (await deleteSessionFromFinder(ctx, session)) return;
     } else if (action === "Search within this session") {
       const query = await ctx.ui.input("Search this session", "keyword");
       if (query?.trim()) await browseEntries(ctx, { ...session, entries: findInSession(session, query.trim()) });
@@ -679,6 +915,43 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
+  pi.registerCommand("star-last", {
+    description: "Star the most recent assistant response in this session",
+    handler: async (_args, ctx) => {
+      const sessionId = ctx.sessionManager.getSessionId();
+      const sessionFile = ctx.sessionManager.getSessionFile();
+      const branch = ctx.sessionManager.getBranch();
+      const lastAssistant = [...branch].reverse().find((entry: any) =>
+        entry.type === "message" &&
+        entry.message?.role === "assistant" &&
+        textOf(entry.message?.content).trim().length > 0,
+      ) as any;
+      if (!lastAssistant?.id || !sessionId || !sessionFile) {
+        ctx.ui.notify("No assistant response to star in this session.", "warning");
+        return;
+      }
+      const bookmarks = loadBookmarks();
+      if (isBookmarked(bookmarks, { kind: "entry", sessionId, entryId: lastAssistant.id })) {
+        ctx.ui.notify("The latest assistant response is already starred.", "info");
+        return;
+      }
+      const text = textOf(lastAssistant.message.content);
+      const label = `agent-${new Date().toISOString().slice(0, 10)}`;
+      toggleBookmark({
+        kind: "entry",
+        sessionFile,
+        sessionId,
+        entryId: lastAssistant.id,
+        label,
+        createdAt: new Date().toISOString(),
+        preview: shorten(text, 500),
+        cwd: ctx.cwd,
+      });
+      pi.setLabel(lastAssistant.id, label);
+      ctx.ui.notify("Starred the latest assistant response.", "info");
+    },
+  });
+
   pi.registerCommand("stars", {
     description: "Browse starred Pi sessions and messages",
     handler: async (_args, ctx) => {
@@ -687,7 +960,7 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.notify("No starred sessions or messages yet", "info");
         return;
       }
-      const sessions = new Map(allSessions().map((session) => [session.id, session]));
+      const sessions = new Map(allSessions(ctx.sessionManager.getSessionDir()).map((session) => [session.id, session]));
       const choices = bookmarks.map((bookmark) => {
         const kind = bookmark.kind === "session" ? "session" : "message";
         return `★ ${kind}: ${bookmark.label} — ${shorten(bookmark.preview || "", 100)}`;
@@ -702,7 +975,7 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.notify("The bookmarked session is no longer available", "warning");
         return;
       }
-      if (bookmark.kind === "session") await browseSession(ctx, session);
+      if (bookmark.kind === "session") await browseSession(pi, ctx, session);
       else {
         const entry = session.entries.find((item) => item.id === bookmark.entryId);
         if (entry) await browseEntries(ctx, { ...session, entries: [entry] });
@@ -713,6 +986,12 @@ export default function (pi: ExtensionAPI) {
 
   // Keep Pi's native /tree labels in sync for messages bookmarked in the active session.
   pi.on("session_start", async (_event, ctx) => {
+    const pendingName = finderRuntime.__piFinderPendingSessionName;
+    if (pendingName && ctx.sessionManager.getSessionId() === pendingName.sessionId) {
+      finderRuntime.__piFinderPendingSessionName = undefined;
+      pi.setSessionName(pendingName.name);
+      ctx.ui.notify(`Session name set: ${pi.getSessionName() ?? pendingName.name}`, "info");
+    }
     const currentFile = ctx.sessionManager.getSessionFile();
     const currentId = ctx.sessionManager.getSessionId();
     for (const bookmark of loadBookmarks().filter((item) => item.kind === "entry" && item.sessionId === currentId)) {

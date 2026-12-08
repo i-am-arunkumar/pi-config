@@ -33,3 +33,8 @@ tmp/
 favorites.json
 models-store.json
 pisesh-meta.json
+
+# Pi Finder-derived session search index and atomic-write temp files
+/pi-finder/index.json
+/pi-finder/index.json.tmp*
+install/

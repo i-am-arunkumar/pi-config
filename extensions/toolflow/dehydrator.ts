@@ -21,8 +21,8 @@ export interface DehydratedStageHandoff {
   };
 }
 
-const MAX_LOG_SIZE_BYTES = 10 * 1024 * 1024; // 10MB 单阶段日志截断上限
-const MAX_TOTAL_DISK_BYTES = 200 * 1024 * 1024; // 200MB 运行归档总配额
+const MAX_LOG_SIZE_BYTES = 10 * 1024 * 1024; // 10MB Single-stage log truncation upper limit
+const MAX_TOTAL_DISK_BYTES = 200 * 1024 * 1024; // 200MB Total running archive quota
 
 const BINARY_EXTS = new Set([
   ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".svg",
@@ -121,7 +121,7 @@ export class ContextDehydrator {
   }
 
   /**
-   * 清理单个运行目录下过量或过期的日志切片文件 (默认保留最近 50 个文件，总大小不超过 30MB)
+   * Clean up excessive or expired log slice files in a single running directory (Keep recent by default 50 files,The total size does not exceed 30MB)
    */
   public pruneRunLogs(
     dirPath: string = this.runsDir,
@@ -140,8 +140,8 @@ export class ContextDehydrator {
           const stat = fs.statSync(fullPath);
           return { name: e.name, fullPath, mtimeMs: stat.mtimeMs, sizeBytes: stat.size };
         })
-        .filter(f => f.fullPath !== ContextDehydrator.getLatestLogPath(this.cwd)) // 保护当前工作区最新的日志指针
-        .sort((a, b) => a.mtimeMs - b.mtimeMs); // 最旧的排前面
+        .filter(f => f.fullPath !== ContextDehydrator.getLatestLogPath(this.cwd)) // Protect the latest log pointer of the current workspace
+        .sort((a, b) => a.mtimeMs - b.mtimeMs); // Oldest first
 
       const now = Date.now();
       let totalSize = logFiles.reduce((acc, f) => acc + f.sizeBytes, 0);
@@ -167,7 +167,7 @@ export class ContextDehydrator {
   }
 
   /**
-   * 清理过期或超过容量配额的脱水归档运行目录 (LRU + 200MB 硬配额)
+   * Clean up the dehydration archive running directory that has expired or exceeded the capacity quota (LRU + 200MB hard quota)
    */
   public pruneOldRuns(
     maxRuns: number = 10,
@@ -186,8 +186,8 @@ export class ContextDehydrator {
           const sizeBytes = this.getDirectorySizeBytes(fullPath);
           return { name: e.name, fullPath, mtimeMs: stat.mtimeMs, sizeBytes };
         })
-        .filter(f => f.fullPath !== this.runsDir) // 保护当前正在执行的 Run，仅对其余历史运行目录实施配额管理
-        .sort((a, b) => a.mtimeMs - b.mtimeMs); // 升序，最旧在前面 (Index 0 is Oldest)
+        .filter(f => f.fullPath !== this.runsDir) // Protect currently executing Run,Only implement quota management for the remaining historical running directories
+        .sort((a, b) => a.mtimeMs - b.mtimeMs); // Ascending order,oldest first (Index 0 is Oldest)
 
       const now = Date.now();
       let totalSize = runFolders.reduce((acc, f) => acc + f.sizeBytes, 0);
@@ -208,14 +208,14 @@ export class ContextDehydrator {
           } catch (_) {}
         }
       }
-      // 深度盘点当前运行目录，清理当前 Run 内部积压的旧日志切片
+      // In-depth inventory of the current running directory,clear current Run Internal backlog of old log slices
       this.pruneRunLogs(this.runsDir);
     } catch (_) {}
     return deletedDirs;
   }
 
   /**
-   * 将阶段庞大原始调试与执行日志落盘归档，返回脱水三元组，自动提取拓扑依赖提示
+   * Archive the huge original debugging and execution logs in the stage,Return dehydrated triplet,Automatically extract topology dependency hints
    */
   public dehydrateStageLog(
     stageId: string,
@@ -227,7 +227,7 @@ export class ContextDehydrator {
     const logFileName = `stage_${stageId}_raw.log`;
     const rawLogFilePath = path.join(this.runsDir, logFileName);
 
-    // V8 堆内存与超大日志落盘截断保护 (基于 UTF-8 字节长度精确计量)
+    // V8 Heap memory and oversized log disk truncation protection (based on UTF-8 Precise measurement of byte length)
     const rawStr = typeof rawLogs === "string" ? rawLogs : String(rawLogs ?? "");
     const byteLen = Buffer.byteLength(rawStr, "utf-8");
     let sanitizedLogs = rawStr;
@@ -241,7 +241,7 @@ export class ContextDehydrator {
       fs.writeFileSync(rawLogFilePath, sanitizedLogs, "utf-8");
     } catch (_) {}
 
-    // 解析产物中涉及的导入与导出符号拓扑 (跳过二进制文件)
+    // Analyze the import and export symbol topology involved in the product (Skip binaries)
     const importedModules: string[] = [];
     const exportedSymbols: string[] = [];
     for (const art of artifacts) {
@@ -249,20 +249,20 @@ export class ContextDehydrator {
       if (!BINARY_EXTS.has(ext) && fs.existsSync(art.path)) {
         try {
           const content = fs.readFileSync(art.path, "utf-8").slice(0, 32768);
-          // 匹配 ES Module 和 CommonJS 导入
+          // match ES Module and CommonJS import
           const importMatches = content.matchAll(IMPORT_REGEX);
           for (const m of importMatches) {
             const mod = m[1] || m[2];
             if (mod && !importedModules.includes(mod)) importedModules.push(mod);
           }
 
-          // 匹配各类 export 声明 (function / async function / class / interface / type / enum / const / let)
+          // Match all types export statement (function / async function / class / interface / type / enum / const / let)
           const exportMatches = content.matchAll(EXPORT_REGEX);
           for (const m of exportMatches) {
             if (m[1] && !exportedSymbols.includes(m[1])) exportedSymbols.push(m[1]);
           }
 
-          // 匹配 export { a, b, c }
+          // match export { a, b, c }
           const namedExportBlock = content.matchAll(NAMED_EXPORT_BLOCK_REGEX);
           for (const block of namedExportBlock) {
             if (block[1]) {
@@ -291,37 +291,37 @@ export class ContextDehydrator {
   }
 
   /**
-   * 格式化为注入下一个 Stage 的紧凑型上下文提示词 (<150 Token)
+   * Formatted to inject next Stage Compact context-sensitive words (<150 Token)
    */
   public formatHandoffPrompt(handoff: DehydratedStageHandoff): string {
     const artifactList = handoff.verifiedArtifacts.length > 0
       ? handoff.verifiedArtifacts
-          .map(a => `  - 产物: \`${a.path}\` (${a.sizeBytes} bytes, SHA: \`${(a.sha256 || "unknown").slice(0, 12)}\`)`)
+          .map(a => `  - product: \`${a.path}\` (${a.sizeBytes} bytes, SHA: \`${(a.sha256 || "unknown").slice(0, 12)}\`)`)
           .join("\n")
-      : "  - 无物理文件";
+      : "  - No physical files";
 
     const topologyInfo = handoff.topologyHints
-      ? `\n[代码拓扑引用] 依赖模块: [${handoff.topologyHints.importedModules?.join(", ") || "无"}], 暴露符号: [${handoff.topologyHints.exportedSymbols?.join(", ") || "无"}]`
+      ? `\n[Code topology reference] Dependent modules: [${handoff.topologyHints.importedModules?.join(", ") || "none"}], Expose symbols: [${handoff.topologyHints.exportedSymbols?.join(", ") || "none"}]`
       : "";
 
     return [
-      `[上一阶段交付凭证] 阶段: ${handoff.stageTitle} (已物理放行)`,
-      `[核心接口与状态] ${handoff.contractSummary}${topologyInfo}`,
-      `[已验证物理产物]\n${artifactList}`,
-      `[脱水日志归档] 详细调试日志已落盘至: \`${handoff.rawLogFilePath}\` (必要时可通过 read 按需索引)`
+      `[Delivery voucher for the previous stage] stage: ${handoff.stageTitle} (Physically released)`,
+      `[Core interface and status] ${handoff.contractSummary}${topologyInfo}`,
+      `[Verified physical product]\n${artifactList}`,
+      `[Dehydration log archive] Detailed debugging logs have been downloaded to: \`${handoff.rawLogFilePath}\` (Pass if necessary read index on demand)`
     ].join("\n");
   }
 
   /**
-   * ⚡ 终端 ANSI 控制字符清洗与进度条折叠辅助函数
+   * ⚡ terminal ANSI Auxiliary functions to control character cleaning and progress bar folding
    */
   private sanitizeTerminalOutput(rawText: string): string {
     if (!rawText) return "";
-    // 1. 去除 ANSI 转义控制字符，并将 Windows CRLF (\r\n) 统一归一化为 \n
+    // 1. Remove ANSI Escape control characters,and will Windows CRLF (\r\n) Unified and normalized to \n
     let text = rawText.replace(ANSI_ESCAPE_REGEX, "").replace(/\r\n/g, "\n");
 
-    // 2. 压缩独立 \r 产生的刷屏进度条（例如 npm install / wget / docker 下载进度）
-    // 仅保留由 \r 覆盖的最后一行
+    // 2. Compression independent \r The generated screen refresh progress bar(For example npm install / wget / docker Download progress)
+    // Only reserved by \r last line covered
     if (text.includes("\r")) {
       const parts = text.split("\n").map(line => {
         if (!line.includes("\r")) return line;
@@ -335,7 +335,7 @@ export class ContextDehydrator {
   }
 
   /**
-   * 检查文本是否处于交互式等待中（等待用户输入，此时绝对不可脱水截断）
+   * Check if text is in interactive wait(Wait for user input,At this time, it is absolutely not allowed to be dehydrated and cut off.)
    */
   private isInteractiveWait(text: string): boolean {
     if (!text) return false;
@@ -344,8 +344,8 @@ export class ContextDehydrator {
   }
 
   /**
-   * 提取输出中的语义峰值报错行 (Semantic Peak Error Extraction)
-   * 优先自底向上抓取断言失败、Panic、编译错误等核心高信噪比块，防止被前置警告吞噬
+   * Extract semantically peak error lines in the output (Semantic Peak Error Extraction)
+   * Prioritize bottom-up fetch assertion failure,Panic,Compilation errors such as core high signal-to-noise ratio blocks,Prevent being swallowed by early warnings
    */
   private extractSemanticPeakErrors(lines: string[]): string[] {
     const PEAK_ERROR_PATTERN = /(?:AssertionError|FAIL:|FAILED|panic:|SyntaxError|TypeError|ReferenceError|error\s+TS\d+|Traceback\s+\(most\s+recent\s+call\s+last\)|Exception\s+in\s+thread|fatal\s+error|Uncaught\s+\w+Error)/i;
@@ -372,13 +372,13 @@ export class ContextDehydrator {
   }
 
   /**
-   * 提取输出中的关键报错行（保证哪怕脱水中段，编译/运行核心错误也不会被吞噬）
+   * Extract key error lines from the output(Guaranteed to ensure even the middle part of dehydration,compile/Running core errors will not be swallowed)
    */
   private extractKeyErrorLines(lines: string[]): string[] {
     const errorLines: string[] = [];
     for (let i = 0; i < lines.length; i++) {
       if (ERROR_LINE_PATTERN.test(lines[i])) {
-        // 抓取报错行及其上下文前后各 1 行
+        // Capture the error line and its context before and after 1 OK
         const start = Math.max(0, i - 1);
         const end = Math.min(lines.length, i + 2);
         for (let j = start; j < end; j++) {
@@ -386,30 +386,30 @@ export class ContextDehydrator {
             errorLines.push(lines[j]);
           }
         }
-        if (errorLines.length >= 6) break; // 最多优先抓取 6 行关键报错
+        if (errorLines.length >= 6) break; // Fetch most first 6 Line key error
       }
     }
     return errorLines;
   }
 
   /**
-   * ⚡ 实时单次工具输出脱水 (Tool Result Dehydration)
-   * 当 bash, powershell, fetch_content 或重型 MCP 输出过长时，自动将完整原始输出落盘归档，
-   * 仅向下游返回摘要与指纹，彻底阻断数万 Token 垃圾日志污染会话上下文。
+   * ⚡ Real-time single-shot tool output dehydration (Tool Result Dehydration)
+   * when bash, powershell, fetch_content or heavy duty MCP When the output is too long,Automatically archive complete raw output to disk,
+   * Only the digest and fingerprint are returned downstream,Completely blocking tens of thousands Token Spam logs pollute session context.
    */
   public dehydrateToolOutput(toolName: string, rawText: string, inputCommand?: string): { dehydrated: boolean; text: string; archivePath?: string } {
     if (!rawText || typeof rawText !== "string") return { dehydrated: false, text: rawText };
 
-    // 1. 终端 ANSI 控制字符净化与进度条清洗
+    // 1. terminal ANSI Control character purification and progress bar cleaning
     const sanitized = this.sanitizeTerminalOutput(rawText);
 
-    // 2. 交互式等待绝对豁免（如 [y/N], Password: 等），坚决不截断，防止打废终端交互
+    // 2. Interactive waiting for absolute immunity(like [y/N], Password: wait),Never cut off,Prevent terminal interaction from being broken
     if (toolName === "bash" || toolName === "powershell") {
       if (this.isInteractiveWait(sanitized)) {
         return { dehydrated: false, text: sanitized };
       }
 
-      // ⚡ 死循环击碎器 (Loop Buster): 检测 45 秒内无任何文件变动的完全重复命令执行
+      // ⚡ infinite loop crusher (Loop Buster): Detection 45 Exactly repeat command execution without any file changes within seconds
       if (inputCommand && inputCommand.trim()) {
         const cmd = inputCommand.trim();
         const now = Date.now();
@@ -438,44 +438,44 @@ export class ContextDehydrator {
 
     const lines = sanitized.split("\n");
     
-    // ⚡ 针对不同类型的工具设置针对性的智能阈值与截断窗口
+    // ⚡ Set targeted intelligent thresholds and truncation windows for different types of tools
     let thresholdLines = 40;
     let thresholdBytes = 2500;
     let headCount = 15;
     let tailCount = 10;
 
     if (toolName === "grep" || toolName === "find") {
-      // 搜索工具：结果超 60 行或 4000 字符才做脱水，保留前 25 条和后 15 条匹配，保证跨文件调用点完整呈现
+      // Search tool:The result is super 60 OK or 4000 Characters before doing dehydration,before reservation 25 Tiaohehou 15 bar matching,Ensure complete rendering of cross-file call points
       thresholdLines = 60;
       thresholdBytes = 4000;
       headCount = 25;
       tailCount = 15;
     } else if (toolName === "read") {
-      // 读取工具：正常源码读取绝不拦腰截断；仅当单次超过 600 行且超过 25KB 时做超长归档保护
+      // Reading tool:Normal source code reading will never be interrupted.;Only if a single exceed 600 Go and exceed 25KB Ultra-long archive protection
       thresholdLines = 600;
       thresholdBytes = 25000;
       headCount = 150;
       tailCount = 50;
     } else if (toolName === "bash" || toolName === "powershell") {
-      // 终端工具：超 35 行或 2200 字符脱水，保留前 12 行和后 12 行错误/尾部
+      // Terminal tools:overtake 35 OK or 2200 Character dehydration,before reservation 12 row and after 12 line error/tail
       thresholdLines = 35;
       thresholdBytes = 2200;
       headCount = 12;
       tailCount = 12;
     } else if (toolName === "fetch_content" || toolName === "web_search" || toolName === "get_search_content") {
-      // ⚡ 网络与爬虫工具：网页与搜索内容通常包含大量无用 HTML/脚本/长文，极易撑爆上下文
+      // ⚡ Network and crawler tools:Web pages and search content often contain a lot of useless HTML/Script/Long article,It’s easy to overwhelm the context
       thresholdLines = 25;
       thresholdBytes = 1500;
       headCount = 10;
       tailCount = 8;
     } else if (toolName.startsWith("computer_use_") || toolName.startsWith("cua_")) {
-      // ⚡ 视觉/桌面自动化工具：UIA 树、Accessibility Tree 和状态诊断返回海量树状节点
+      // ⚡ Vision/Desktop automation tools:UIA Tree,Accessibility Tree and status diagnosis return massive tree nodes
       thresholdLines = 30;
       thresholdBytes = 2000;
       headCount = 12;
       tailCount = 8;
     } else if (toolName === "mcp" || toolName === "mcpScript") {
-      // ⚡ 重型外部 MCP 工具输出：截断大型 JSON 或对象转储
+      // ⚡ Heavy duty exterior MCP Tool output:Truncate large JSON or object dump
       thresholdLines = 30;
       thresholdBytes = 2000;
       headCount = 10;
@@ -526,10 +526,10 @@ export class ContextDehydrator {
     const tail = lines.slice(-tailCount).map(clampLine).join("\n");
     const omittedCount = lines.length - (headCount + tailCount);
 
-    // 3. 智能抓取语义峰值 Error 行，避免关键编译/运行报错被粗暴掐死
+    // 3. Intelligent capture of semantic peaks Error OK,Avoid critical compilation/Running error reported and violently strangled to death
     const keyErrors = this.extractSemanticPeakErrors(lines.slice(headCount, Math.max(headCount, lines.length - tailCount))).map(clampLine);
     const errorSection = keyErrors.length > 0 
-      ? ["", "  [⚡ 核心报错摘要提取]:", ...keyErrors.map(e => "  > " + e), ""]
+      ? ["", "  [⚡ Core error summary extraction]:", ...keyErrors.map(e => "  > " + e), ""]
       : [];
 
     const omittedChars = Math.max(0, sanitized.length - (head.length + tail.length));

@@ -22,7 +22,7 @@ const PYTHON_DECL_REGEX = /^\s*(?:async\s+)?(?:def|class)\s+([A-Za-z_]\w*)/;
 const RUST_GO_DECL_REGEX = /^\s*(?:pub\s+)?(?:async\s+)?(?:fn|struct|enum|trait|func|type)\s+([A-Za-z_]\w*)/;
 
 /**
- * 提取文件中的符号大纲 (Symbol Outline)，精确标注行号 (1-indexed)
+ * Extract symbol outline from file (Symbol Outline),Accurately label line numbers (1-indexed)
  */
 export function extractSymbolOutline(fileContent: string, maxItems = 12): string[] {
   if (!fileContent || typeof fileContent !== "string") return [];
@@ -52,8 +52,8 @@ export function extractSymbolOutline(fileContent: string, maxItems = 12): string
 }
 
 /**
- * ⚡ 文件读取去重与短期缓存管理器 (ReadCacheManager)
- * 具备 6 级穿透门禁与极速代码骨架提取 (Symbol Outline)，彻底避免 Agent 致盲与死锁
+ * ⚡ File reading deduplication and short-term cache manager (ReadCacheManager)
+ * have 6 Level penetration access control and extremely fast code skeleton extraction (Symbol Outline),completely avoid Agent Blinding and Deadlock
  */
 export class ReadCacheManager {
   private cache: Map<string, { mtimeMs: number; hash: string; lastTurnIndex: number; linesCount: number }> = new Map();
@@ -68,7 +68,7 @@ export class ReadCacheManager {
   }
 
   /**
-   * 记录外部命令（如 bash）执行，作废任何潜在的命令副效应
+   * Logging external commands(like bash)implement,Nullify any potential command side effects
    */
   public recordCommandExecution(): void {
     this.lastCommandTimestamp = Date.now();
@@ -80,7 +80,7 @@ export class ReadCacheManager {
   }
 
   /**
-   * 记录 edit/write 失败，用于下一次强制穿透供给完整源码
+   * Record edit/write fail,Provide complete source code for the next forced penetration
    */
   public recordEditFailure(filePath: string, currentTurn: number): void {
     if (!filePath) return;
@@ -98,14 +98,14 @@ export class ReadCacheManager {
   }
 
   /**
-   * 检查近期是否发生过编辑失败
+   * Check if any recent editing failures have occurred
    */
   public hasRecentEditFailure(filePath: string, currentTurn: number): boolean {
     if (!filePath) return false;
     const normPath = this.normalizeKey(filePath);
     const record = this.editFailures.get(normPath);
     if (!record) return false;
-    // 3 轮内或 60 秒内只要发生过编辑失败，强制允许穿透读取供大模型纠错
+    // 3 in wheel or 60 Whenever an editing failure occurs within seconds,Forced to allow penetration reading for large model error correction
     if (currentTurn - record.failedTurn <= 3 || Date.now() - record.timestamp < 60000) {
       return true;
     }
@@ -114,11 +114,11 @@ export class ReadCacheManager {
   }
 
   /**
-   * 检查文件读取是否可以命中去重缓存
-   * @param filePath 读取的目标文件路径
-   * @param fileContent 文件原始内容
-   * @param currentTurn 当前会话轮次
-   * @param input 工具入参（包含 offset / limit）
+   * Check whether the file read can hit the deduplication cache
+   * @param filePath The target file path to read
+   * @param fileContent Original content of file
+   * @param currentTurn Current session turn
+   * @param input Tool input parameters(Include offset / limit)
    */
   public checkOrUpdate(
     filePath: string,
@@ -126,7 +126,7 @@ export class ReadCacheManager {
     currentTurn: number,
     input?: ReadToolInput
   ): CacheCheckResult {
-    // 门禁 G1: 显式指定 offset/limit 的局部切片读取，绝对不拦截（提供精确代码上下文供 edit 匹配）
+    // access control G1: Explicitly specified offset/limit local slice reading,Absolutely no interception(Provide precise code context for edit match)
     if (input?.offset !== undefined || input?.limit !== undefined) {
       return { isDuplicate: false, bypassReason: "targeted_window" };
     }
@@ -137,19 +137,19 @@ export class ReadCacheManager {
 
     const normPath = this.normalizeKey(filePath);
 
-    // 门禁 G2: 最近发生过 edit/write 失败，强制穿透供给完整文本供大模型纠错
+    // access control G2: happened recently edit/write fail,Forced penetration to provide complete text for error correction in large models
     if (this.hasRecentEditFailure(filePath, currentTurn)) {
       return { isDuplicate: false, bypassReason: "recent_edit_failure" };
     }
 
     const lines = fileContent.split("\n");
 
-    // 门禁 G3: 极小文件穿透（小于等于 5 行或字符数少于 200 的文件绝对穿透，低成本无拖拽）
+    // access control G3: Very small file penetration(less than or equal to 5 fewer lines or characters than 200 The files are absolutely penetrating,Low cost and no drag)
     if (lines.length <= 5 || fileContent.length < 200) {
       return { isDuplicate: false, bypassReason: "small_file" };
     }
 
-    // 门禁 G4: 外部命令执行后的副效应保护（15 秒内穿透）
+    // access control G4: Protection against side effects after external command execution(15 Penetrate within seconds)
     if (this.lastCommandTimestamp > 0 && Date.now() - this.lastCommandTimestamp < 15000) {
       this.invalidate(normPath);
       return { isDuplicate: false, bypassReason: "command_dirty" };
@@ -162,34 +162,34 @@ export class ReadCacheManager {
       }
     } catch (_) {}
 
-    // 1. 全量内容 SHA256 哈希计算（Node 原生极速哈希，耗时 <0.1ms）
+    // 1. Total content SHA256 Hash calculation(Node Native extremely fast hashing,time consuming <0.1ms)
     const hash = crypto.createHash("sha256").update(fileContent).digest("hex");
     const cached = this.cache.get(normPath);
 
     if (cached) {
-      // 2. 真实物理 mtimeMs 变动检测：若磁盘修改时间发生变动（哪怕 1ms），一票否决
+      // 2. real physics mtimeMs Change detection:If the disk modification time changes(Even 1ms),One vote veto
       const mtimeMatches = currentMtime > 0 ? (cached.mtimeMs === 0 || currentMtime === cached.mtimeMs) : true;
       const isUnchanged = mtimeMatches && cached.hash === hash;
       const turnDistance = currentTurn - cached.lastTurnIndex;
 
-      // 仅在确认文件在磁盘和哈希上毫无任何变动，且处于近邻 15 轮次内生效
+      // Only confirm that the file has no changes on disk and hash,and in close proximity 15 Effective within the round
       if (isUnchanged && turnDistance >= 1 && turnDistance <= 15) {
-        // 更新最后访问轮次
+        // Update last visit round
         const lastTurn = cached.lastTurnIndex;
         cached.lastTurnIndex = currentTurn;
         const relativePath = path.relative(this.cwd, filePath).replace(/\\/g, "/");
 
         const outline = extractSymbolOutline(fileContent, 12);
         const noticeLines = [
-          `=== [⚡ ToolFlow Read Cache: "${relativePath}" (${lines.length} 行, 与第 ${lastTurn} 轮内容一致) ] ===`,
-          `=== [⚡ 提示: 内容完全一致且未变更。若需查看或精准修改实现，请调用 read 传入 offset=<行号> limit=<行数> 按需读取] ===`
+          `=== [⚡ ToolFlow Read Cache: "${relativePath}" (${lines.length} OK, and No. ${lastTurn} Round content is consistent) ] ===`,
+          `=== [⚡ hint: The content is exactly the same and unchanged.If you need to view or accurately modify the implementation,please call read incoming offset=<Line number> limit=<number of lines> Read on demand] ===`
         ];
         if (outline.length > 0) {
           noticeLines.push(`[Symbol Outline]: ${outline.join(" | ")}`);
         }
         let notice = noticeLines.join("\n");
         const approxSavedTokens = Math.max(20, Math.round(Math.max(0, fileContent.length - notice.length) / 4));
-        noticeLines[0] = `=== [⚡ ToolFlow Read Cache: "${relativePath}" (${lines.length} 行, 与第 ${lastTurn} 轮内容一致, 节约 ~${approxSavedTokens} Tokens) ] ===`;
+        noticeLines[0] = `=== [⚡ ToolFlow Read Cache: "${relativePath}" (${lines.length} OK, and No. ${lastTurn} Round content is consistent, save ~${approxSavedTokens} Tokens) ] ===`;
         notice = noticeLines.join("\n");
 
         this.stats.recordSavings(approxSavedTokens, "read_cache");
@@ -203,8 +203,8 @@ export class ReadCacheManager {
       }
     }
 
-    // 记录最新真实物理指纹与内容哈希
-    // 内存卫士：容量上限控制与长会话防腐淘汰 (LRU & 15-turn TTL)
+    // Record the latest real physical fingerprint and content hash
+    // memory guard:Capacity upper limit control and long session anti-corrosion elimination (LRU & 15-turn TTL)
     if (this.cache.size >= 100) {
       for (const [key, entry] of this.cache.entries()) {
         if (currentTurn - entry.lastTurnIndex > 15) {
@@ -232,7 +232,7 @@ export class ReadCacheManager {
   }
 
   /**
-   * 清除特定路径缓存（当发现该文件被 write / edit 时调用，保证缓存不发霉）
+   * Clear cache for a specific path(When the file is found to be write / edit Called when,Ensure that the cache does not become moldy)
    */
   public invalidate(filePath: string): void {
     if (!filePath) return;
@@ -241,7 +241,7 @@ export class ReadCacheManager {
   }
 
   /**
-   * 重置所有读缓存
+   * Reset all read caches
    */
   public clear(): void {
     this.cache.clear();

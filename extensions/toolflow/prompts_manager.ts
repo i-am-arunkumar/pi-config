@@ -8,10 +8,10 @@ export interface PromptItemInfo {
   name: string;
   description: string;
   scope: "global" | "project" | "package";
-  category: "user" | "system"; // 分组：用户自定义（global/project） vs 系统内置（package）
+  category: "user" | "system"; // Group:User defined(global/project) vs System built-in(package)
   filePath: string;
-  updatedAt: number; // 文件修改时间戳，用于将最新添加/修改的排在顶端
-  lastUsedAt?: number; // 最近使用时间戳（MRU）
+  updatedAt: number; // File modification timestamp,Used to add the latest/Modified ones are ranked at the top
+  lastUsedAt?: number; // Last used timestamp(MRU)
 }
 
 export class PromptsManager {
@@ -50,7 +50,7 @@ export class PromptsManager {
             results.push({
               command,
               name,
-              description: description || "自定义提示词模板 [" + command + "]",
+              description: description || "Custom prompt word template [" + command + "]",
               scope,
               category,
               filePath,
@@ -87,7 +87,7 @@ export class PromptsManager {
       } catch (_) {}
     }
 
-    // 读取最近使用时间戳（MRU）
+    // Read the most recently used timestamp(MRU)
     const mruMap = this.loadMruMap();
     for (const item of results) {
       if (mruMap[item.command]) {
@@ -95,7 +95,7 @@ export class PromptsManager {
       }
     }
 
-    // 默认按照最后修改时间排序
+    // Sort by last modification time by default
     results.sort((a, b) => b.updatedAt - a.updatedAt);
     return results;
   }
@@ -116,7 +116,7 @@ export class PromptsManager {
   }
 
   /**
-   * 记录提示词被调用/选中，更新 MRU 时间戳
+   * Record prompt word is called/selected,renew MRU Timestamp
    */
   public static recordPromptUsage(command: string): void {
     const mruMap = this.loadMruMap();
@@ -129,7 +129,7 @@ export class PromptsManager {
   }
 
   /**
-   * 获取最近使用的提示词列表（Top N），若无使用记录则回退为按最新添加时间排序
+   * Get a list of recently used prompt words(Top N),If there is no usage record, it will fall back to sorting by latest addition time.
    */
   public static getRecentPrompts(prompts: PromptItemInfo[], limit: number = 5): PromptItemInfo[] {
     const mruMap = this.loadMruMap();
@@ -138,12 +138,12 @@ export class PromptsManager {
       withUsage.sort((a, b) => (mruMap[b.command] || 0) - (mruMap[a.command] || 0));
       return withUsage.slice(0, limit);
     }
-    // 回退展示按更新时间排序的前 N 个
+    // Go back to display the previous items sorted by update time N indivual
     return [...prompts].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit);
   }
 
   /**
-   * 提取指定提示词文件的正文前 N 行用于即时预览（自动剥离 frontmatter 头部）
+   * Before extracting the text of the specified prompt word file N row for instant preview(Automatic peeling frontmatter head)
    */
   public static getPromptPreviewLines(item: PromptItemInfo, maxLines: number = 3): string[] {
     const body = this.getPromptContent(item);
@@ -230,15 +230,15 @@ export class PromptsManager {
     try {
       const mr = (ctx as any).modelRegistry;
       const model = (ctx as any).model;
-      const prompt = `请为以下这段用于 AI 编程的 Prompt 模版生成一个极简短的命令名称和一个精练的中文说明。
+      const prompt = `Please use the following paragraph for AI Programming Prompt The template generates a very short command name and a concise Chinese description.
 
-[PROMPT 内容]:
+[PROMPT content]:
 ${content.slice(0, 1500)}
 
-严格按 JSON 输出:
+Strictly press JSON output:
 {
-  "name": "极简英文命令名（如 wechat-test, code-review, rust-api 等，纯小写字母与连字符）",
-  "description": "一句话大白话精炼说明（20字以内，讲清楚它的作用）"
+  "name": "Minimalist English command name(like wechat-test, code-review, rust-api wait,Plain lowercase letters and hyphens)",
+  "description": "A concise explanation in one sentence(20Within words,Explain its function clearly)"
 }`;
 
       const resp = await mr.complete(model, {
@@ -247,7 +247,7 @@ ${content.slice(0, 1500)}
       });
 
       const raw = resp.content?.[0]?.type === "text" ? resp.content[0].text : "";
-      // 稳健提取 JSON 块，剥离 Markdown 围栏并支持平衡括号防崩溃
+      // Robust extraction JSON piece,peel off Markdown Fence and support balanced brackets to prevent crashes
       const parsed = extractValidJsonObject(raw);
 
       return {

@@ -20,11 +20,11 @@ export interface ReviewIsolationResult {
 }
 
 /**
- * 捕获当前 Git 仓库的物理变更 Diff 快照
+ * capture current Git Physical changes to the warehouse Diff Snapshot
  */
 export function captureReviewDiffSnapshot(cwd: string = process.cwd()): ReviewSnapshot {
   try {
-    // 检查是否在 git 仓库中
+    // Check if there is git In warehouse
     const isGit = execSync("git rev-parse --is-inside-work-tree", {
       cwd,
       encoding: "utf-8",
@@ -49,11 +49,11 @@ export function captureReviewDiffSnapshot(cwd: string = process.cwd()): ReviewSn
         timeout: 2000
       }).trim();
     } catch {
-      // 新仓库可能尚无 HEAD
+      // The new warehouse may not be available yet HEAD
       headSha = "INITIAL_UNCOMMITTED";
     }
 
-    // 获取变更文件清单 (staged + unstaged + untracked)
+    // Get a list of changed files (staged + unstaged + untracked)
     const statusOut = execSync("git status --porcelain", {
       cwd,
       encoding: "utf-8",
@@ -70,7 +70,7 @@ export function captureReviewDiffSnapshot(cwd: string = process.cwd()): ReviewSn
       }
     }
 
-    // 获取详细 diff
+    // Get details diff
     let detailedDiff = "";
     try {
       detailedDiff = execSync("git diff HEAD", {
@@ -80,7 +80,7 @@ export function captureReviewDiffSnapshot(cwd: string = process.cwd()): ReviewSn
         timeout: 5000
       });
       if (!detailedDiff.trim()) {
-        // 如果没有与 HEAD 的 diff，尝试抓取未暂存 diff
+        // If not with HEAD of diff,Trying to fetch unstaged diff
         detailedDiff = execSync("git diff", {
           cwd,
           encoding: "utf-8",
@@ -92,7 +92,7 @@ export function captureReviewDiffSnapshot(cwd: string = process.cwd()): ReviewSn
       detailedDiff = statusOut;
     }
 
-    // 限制 diff 尺寸以防膨胀
+    // limit diff Dimensions to prevent expansion
     if (detailedDiff.length > 8000) {
       detailedDiff = detailedDiff.substring(0, 8000) + "\n... [Diff truncated to 8000 chars for context hygiene]";
     }
@@ -117,8 +117,8 @@ export function captureReviewDiffSnapshot(cwd: string = process.cwd()): ReviewSn
 }
 
 /**
- * 构建针对 Reviewer 智能体的冷启动隔离上下文与脱水提示词契约。
- * 杜绝承袭 Implementer 的历史推理心智，以客观物理视角审视 Diff 与验收标准。
+ * Build for Reviewer Cold start isolation context and dehydration prompt word contract of the agent.
+ * Put an end to inheritance Implementer historical reasoning mind,Looking at it from an objective physical perspective Diff and acceptance criteria.
  */
 export function buildColdStartReviewContract(
   stage: BlueprintStage,
@@ -161,8 +161,8 @@ export function buildColdStartReviewContract(
 }
 
 /**
- * 审查阶段运行时工具防线 (Review Isolation Guard)
- * 物理阻断任何修改代码的动作 (write, edit 等)，强制要求审核员保持“只读/只验证”客观状态。
+ * Runtime Tool Line of Defense During the Review Phase (Review Isolation Guard)
+ * Physically block any action to modify the code (write, edit wait),It is mandatory for auditors to maintain“read only/Verify only”objective state.
  */
 export class ReviewIsolationGuard {
   private active: boolean = false;

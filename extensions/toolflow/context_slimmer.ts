@@ -157,8 +157,8 @@ export function isProtectedAnchor(text: string, activeAnchorFiles: string[] = []
     text.includes("[BLUEPRINT_ESTABLISHED]") ||
     text.includes("[FATAL_ERROR]") ||
     text.includes("ToolFlow Blueprint") ||
-    text.includes("阶段目标:") ||
-    text.includes("核心契约") ||
+    text.includes("Stage goal:") ||
+    text.includes("core contract") ||
     text.includes("[Active Anchor Focus]") ||
     text.includes("<sticky-notes") ||
     (Array.isArray(activeAnchorFiles) && activeAnchorFiles.some(f => Boolean(f) && text.includes(f)))

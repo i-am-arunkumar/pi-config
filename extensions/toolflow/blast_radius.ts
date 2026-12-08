@@ -1,4 +1,7 @@
 import * as path from "node:path";
+import * as fs from "node:fs";
+import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
 import type { BlueprintStage } from "./types.js";
 
 export interface ToolCallSecurityEvent {
@@ -7,12 +10,12 @@ export interface ToolCallSecurityEvent {
 }
 
 /**
- * 工作区防呆与影响面护栏 (Workspace Accident Guard)
+ * Work area fool proof and impact surface guardrails (Workspace Accident Guard)
  * 
- * 设计哲学与安全边界声明：
- * 1. 定位为防呆护栏 (Accident Guard)，主要防止 Agent 误修改工作区外的系统目录、.git 内部数据或覆写生产配置；
- * 2. 在无操作系统内核沙盒前提下，明确不承诺抵御恶意的 Shell 混淆攻击；
- * 3. 核心依靠 CWD 物理路径边界硬拦截，而非虚假的用户态正则穷举与多余的外部命令依赖。
+ * Design Philosophy and Security Boundary Statement:
+ * 1. Positioned as a fool-proof guardrail (Accident Guard),Mainly prevent Agent Incorrectly modifying system directories outside the workspace,.git Internal data or overwriting production configuration;
+ * 2. Without operating system kernel sandbox,expressly disclaims any commitment to defend against malicious Shell obfuscation attack;
+ * 3. Core reliance CWD Physical path boundary hard interception,Instead of false user-mode regular exhaustion and redundant external command dependencies.
  */
 const WRITE_TOOLS = new Set([
   "write",
@@ -27,10 +30,67 @@ const WRITE_TOOLS = new Set([
   "overwrite"
 ]);
 
+export interface ExternalDirectoryRequest {
+  directory: string;
+  targetPath: string;
+}
+
+export interface SecurityCheck {
+  block: boolean;
+  reason?: string;
+  externalDirectory?: ExternalDirectoryRequest;
+  escalationCandidate?: { filePath: string; absolutePath: string };
+}
+
+// Match Pi's file-tool path expansion before checking its actual write destination.
+function expandToolPath(input: string): string {
+  let target = input.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ");
+  if (target.startsWith("@")) target = target.slice(1);
+  if (target === "~") return homedir();
+  if (target.startsWith("~/") || (process.platform === "win32" && target.startsWith("~\\"))) {
+    return path.join(homedir(), target.slice(2));
+  }
+  return target.startsWith("file://") ? fileURLToPath(target) : target;
+}
+
+// Resolve existing ancestors, including symlinks, while supporting new files/directories.
+// Dangling symlinks and inaccessible paths fail closed rather than becoming lexical approvals.
+export function resolvePhysicalPath(target: string): string {
+  const absolute = path.resolve(target);
+  try {
+    return fs.realpathSync.native(absolute);
+  } catch (error: any) {
+    if (error?.code !== "ENOENT") throw error;
+    try {
+      fs.lstatSync(absolute);
+    } catch (statError: any) {
+      if (statError?.code !== "ENOENT") throw statError;
+      const parent = path.dirname(absolute);
+      if (parent === absolute) throw error;
+      return path.join(resolvePhysicalPath(parent), path.basename(absolute));
+    }
+    throw error;
+  }
+}
+
 export class BlastRadiusGuard {
+  private approvedExternalDirectories = new Set<string>();
   private allowedExactPaths: Set<string> = new Set();
   private allowedGlobPatterns: string[] = [];
   private strictArtifactScope: boolean = false;
+
+  public clearExternalDirectoryApprovals(): void {
+    this.approvedExternalDirectories.clear();
+  }
+
+  public allowExternalDirectory(directory: string): void {
+    this.approvedExternalDirectories.add(this.normalizePath(resolvePhysicalPath(directory)));
+  }
+
+  private isWithin(target: string, directory: string): boolean {
+    const relative = path.relative(directory, target);
+    return relative === "" || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep));
+  }
 
   public setStrictArtifactScope(enabled: boolean): void {
     this.strictArtifactScope = enabled;
@@ -108,7 +168,7 @@ export class BlastRadiusGuard {
   }
 
   /**
-   * 根据当前 Stage 与蓝图设置动态构建写权限白名单
+   * According to the current Stage Dynamically build write permission whitelist with blueprint settings
    */
   public updateAllowedScope(stage: BlueprintStage, cwd: string = process.cwd()) {
     this.allowedExactPaths.clear();
@@ -130,7 +190,7 @@ export class BlastRadiusGuard {
   }
 
   /**
-   * 清空作用域白名单（在会话重置时恢复无白名单约束状态）
+   * Clear scope whitelist(Restore no whitelist constraint status on session reset)
    */
   public clearAllowedScope(): void {
     this.allowedExactPaths.clear();
@@ -138,17 +198,17 @@ export class BlastRadiusGuard {
   }
 
   /**
-   * 显式追加白名单路径（如阶段中由自愈推导出的动态文件）
+   * Explicitly append whitelist paths(Such as dynamic files derived from self-healing in the stage)
    */
   public allowPath(filePath: string, cwd: string = process.cwd()) {
     this.allowedExactPaths.add(this.normalizePath(path.resolve(cwd, filePath)));
   }
 
   /**
-   * 检查路径是否在工作区根目录范围内 (防止跨盘符 / 越界穿越)
+   * Check if the path is within the scope of the workspace root directory (Prevent crossing drive letters / crossing the border)
    */
   public isPathWithinWorkspace(targetPath: string, cwd: string = process.cwd()): boolean {
-    // 跨平台盘符越界检测：在 Linux 环境下若路径包含 Windows 绝对盘符（如 D:\...），判定为跨环境外部路径
+    // Cross-platform drive letter out-of-bounds detection:exist Linux In the environment, if the path contains Windows Absolute drive letter(like D:\...),Determined as a cross-environment external path
     if (/^[a-zA-Z]:[/\\]/.test(targetPath)) {
       if (process.platform !== "win32") {
         return false;
@@ -159,14 +219,18 @@ export class BlastRadiusGuard {
         return false;
       }
     }
-    const resolved = path.resolve(cwd, targetPath);
-    const normResolved = this.normalizePath(resolved);
-    const normCwd = this.normalizePath(cwd);
-    return normResolved === normCwd || normResolved.startsWith(normCwd + "/");
+    try {
+      return this.isWithin(
+        this.normalizePath(resolvePhysicalPath(path.resolve(cwd, expandToolPath(targetPath)))),
+        this.normalizePath(resolvePhysicalPath(cwd))
+      );
+    } catch {
+      return false;
+    }
   }
 
   /**
-   * 静态安全校验接口
+   * Static security verification interface
    */
   public validateFileAccess(targetPath: string, cwd: string = process.cwd()): { allowed: boolean; reason?: string } {
     const check = this.verifyToolCall({ toolName: "write", input: { path: targetPath } }, cwd);
@@ -174,25 +238,30 @@ export class BlastRadiusGuard {
   }
 
   /**
-   * 拦截与审计 tool_call
+   * Interception and auditing tool_call
    */
   public verifyToolCall(
     event: ToolCallSecurityEvent,
     cwd: string = process.cwd()
-  ): { block: boolean; reason?: string; escalationCandidate?: { filePath: string; absolutePath: string } } {
+  ): SecurityCheck {
     const tool = (event.toolName || "").toLowerCase();
     if (WRITE_TOOLS.has(tool)) {
-      const targetPath = event.input?.path;
+      let targetPath = event.input?.path;
       if (!targetPath || typeof targetPath !== "string") {
         return { block: false };
       }
+      try {
+        targetPath = expandToolPath(targetPath);
+      } catch {
+        return { block: true, reason: `[ToolFlow Workspace Guard] Invalid file path: "${targetPath}".` };
+      }
 
-      // NTFS Alternate Data Streams 防御 (阻止形如 file.ts::$DATA 的流注入)
+      // NTFS Alternate Data Streams defense (prevent shapes like file.ts::$DATA Stream injection)
       const sanitizedTargetPath = targetPath.replace(/^[a-zA-Z]:/, "");
       if (sanitizedTargetPath.includes(":")) {
         return {
           block: true,
-          reason: `[ToolFlow 保护红线] 拦截操作：检测到非法 NTFS 附加数据流路径 "${targetPath}"！`
+          reason: `[ToolFlow Protect the red line] Interception operation:Illegal detected NTFS Additional data flow path "${targetPath}"!`
         };
       }
 
@@ -200,11 +269,16 @@ export class BlastRadiusGuard {
       const relative = path.relative(cwd, resolved);
       const normResolved = this.normalizePath(resolved);
       const normRelative = this.normalizePath(relative);
-      const normCwd = this.normalizePath(cwd);
+      let physicalPath: string;
+      try {
+        physicalPath = this.normalizePath(resolvePhysicalPath(resolved));
+      } catch (error: any) {
+        return { block: true, reason: `[ToolFlow Workspace Guard] Cannot safely resolve "${targetPath}": ${error?.message || error}` };
+      }
       const baseName = path.basename(resolved);
       const cleanBaseName = baseName.replace(/[.\s]+$/, "").toLowerCase();
 
-      // 0. Windows DOS 保留设备名物理拦截 (CON, PRN, AUX, NUL, COM1-9, LPT1-9, CONIN$, CONOUT$)
+      // 0. Windows DOS Preserve device name physical interception (CON, PRN, AUX, NUL, COM1-9, LPT1-9, CONIN$, CONOUT$)
       const rawSegments = targetPath.split(/[\\/]/).map(s => s.replace(/[.\s]+$/, ""));
       const pathSegments = normRelative.split("/");
       if (
@@ -214,24 +288,20 @@ export class BlastRadiusGuard {
       ) {
         return {
           block: true,
-          reason: `[ToolFlow 保护红线] 拦截操作：检测到 Windows DOS 保留设备名 "${targetPath}"，禁止访问！`
+          reason: `[ToolFlow Protect the red line] Interception operation:detected Windows DOS Reserve device name "${targetPath}",Forbidden access!`
         };
       }
 
-      // 1. 跨盘符越界与外部驱动器穿越拦截
+      // External roots are opt-in, independently of stage artifact whitelists.
+      // Defer prompting until after non-overridable sensitive-file checks below.
       const isInsideCwd = this.isPathWithinWorkspace(targetPath, cwd);
-      if (!isInsideCwd || pathSegments.some(seg => seg === "..") || (path.isAbsolute(relative) && relative !== resolved)) {
-        return {
-          block: true,
-          reason: `[ToolFlow 保护红线] 拦截操作：检测到试图越界访问工作区外部路径 "${targetPath}"！`
-        };
-      }
+      const isApprovedExternal = [...this.approvedExternalDirectories].some(root => this.isWithin(physicalPath, root));
 
-      // 2. 核心敏感配置文件与 .git 目录物理级绝对拦截 (无条件优先)
-      if (pathSegments.some(seg => seg === ".git" || /^git~\d+$/i.test(seg))) {
+      // 2. Core Sensitive Profiles Vs. .git Directory physical level absolute interception (Unconditional priority)
+      if ([...pathSegments, ...physicalPath.split("/")].some(seg => seg === ".git" || /^git~\d+$/i.test(seg))) {
         return {
           block: true,
-          reason: `[ToolFlow 保护红线] 拦截操作：检测到试图访问或篡改 Git 内部结构/越界路径 "${relative}"！`
+          reason: `[ToolFlow Protect the red line] Interception operation:Attempt to access or tamper detected Git internal structure/out of bounds path "${relative}"!`
         };
       }
 
@@ -240,16 +310,17 @@ export class BlastRadiusGuard {
           pattern.test(baseName) ||
           pattern.test(cleanBaseName) ||
           pattern.test(normRelative) ||
-          pattern.test(relative)
+          pattern.test(relative) ||
+          pattern.test(path.basename(physicalPath))
         ) {
           return {
             block: true,
-            reason: `[ToolFlow 保护红线] 拦截操作：检测到试图修改核心关键文件 "${baseName}"，该配置处于受保护状态！`
+            reason: `[ToolFlow Protect the red line] Interception operation:An attempt to modify a core critical file was detected "${baseName}",This configuration is protected!`
           };
         }
       }
 
-      // 3. 智能写操作影响面指引 (核心敏感文件已在步骤 2 严密死锁；默认完全放开普通业务代码自由修改，若显式开启 strictArtifactScope 则严格遵循范围)
+      // 3. Guidelines for the impact of smart write operations (Core sensitive files are already in step 2 tight deadlock;By default, ordinary business codes are completely allowed to be modified freely.,If explicitly enabled strictArtifactScope then strictly follow the scope)
       const hasScopeConfigured = this.allowedExactPaths.size > 0 || this.allowedGlobPatterns.length > 0;
       if (hasScopeConfigured) {
         const isExactMatch = this.allowedExactPaths.has(normResolved);
@@ -266,27 +337,38 @@ export class BlastRadiusGuard {
           if (this.strictArtifactScope) {
             return {
               block: true,
-              reason: `[ToolFlow 写保护提示] 目标文件 "${relative}" 处于严格限定范围外。如需修改该文件，请调整范围配置或关闭 strictArtifactScope。`,
+              reason: `[ToolFlow Write protection prompt] object file "${relative}" outside the strict limits.If you need to modify this file,Please adjust the scope configuration or turn off strictArtifactScope.`,
               escalationCandidate: {
                 filePath: relative,
                 absolutePath: resolved
               }
             };
           }
-          // 默认宽松模式：动态将新创建/修改的文件纳入感知集合，保障探索顺畅与后续可追踪
+          // Default relaxed mode:Dynamic will create new/Modified files are included in the awareness collection,Ensure smooth exploration and follow-up traceability
           this.allowedExactPaths.add(normResolved);
         }
       }
+
+      if (!isInsideCwd && !isApprovedExternal) {
+        if (/^[a-zA-Z]:[/\\]/.test(targetPath) && process.platform !== "win32") {
+          return { block: true, reason: `[ToolFlow Workspace Guard] Foreign-platform path is not supported: "${targetPath}".` };
+        }
+        return {
+          block: true,
+          reason: `[ToolFlow Workspace Guard] Permission required to write outside the workspace: "${targetPath}".`,
+          externalDirectory: { directory: path.dirname(physicalPath), targetPath: physicalPath }
+        };
+      }
     }
 
-    // 终端命令逃逸审计 (拦截通过 bash/powershell 直接写入、覆盖或删除绝密配置)
+    // Terminal command escape audit (intercept pass bash/powershell write directly,Overwrite or delete top secret configuration)
     if (tool === "bash" || tool === "powershell" || tool === "exec") {
       const command = (event.input?.command || event.input?.cmd || event.input?.script || "").toString();
       if (command) {
         if (/\bgit\s+(?:checkout\s+(?:--\s+)?\.|restore\s+(?:--staged\s+)?\.|reset\s+--hard|clean\s+-[a-z]*f)/i.test(command)) {
           return {
             block: true,
-            reason: `[ToolFlow 保护红线] 拦截高危 Git 毁灭性回滚/清理指令！`
+            reason: `[ToolFlow Protect the red line] High risk interception Git devastating rollback/Cleanup instructions!`
           };
         }
         const hasSedInPlace = /\b(?:sed|gsed)\b[^;\r\n]*(?:\s+-[a-zA-Z0-9]*i[a-zA-Z0-9]*|\s+--in-place)/i.test(command);
@@ -305,7 +387,7 @@ export class BlastRadiusGuard {
             if (segments.some(seg => seg === ".git" || /^git~\d+$/i.test(seg))) {
               return {
                 block: true,
-                reason: `[ToolFlow 保护红线] 拦截终端命令：检测到试图篡改或删除 Git 内部结构 "${rawTok}"！`
+                reason: `[ToolFlow Protect the red line] Intercept terminal commands:Attempt to tamper or delete detected Git internal structure "${rawTok}"!`
               };
             }
 
@@ -316,7 +398,7 @@ export class BlastRadiusGuard {
             ) {
               return {
                 block: true,
-                reason: `[ToolFlow 保护红线] 拦截终端命令：检测到试图篡改或删除核心敏感文件 "${baseName}"！`
+                reason: `[ToolFlow Protect the red line] Intercept terminal commands:Attempt to tamper with or delete core sensitive files detected "${baseName}"!`
               };
             }
           }

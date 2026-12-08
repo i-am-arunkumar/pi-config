@@ -110,7 +110,7 @@ export class CodebaseMemoryManager {
       store.lessons.push(newLesson);
     }
 
-    // 滑动窗口控制：严控在最新 MAX_LESSONS (15) 条以内，杜绝 Token 爆炸
+    // Sliding window control:Strictly control the latest MAX_LESSONS (15) Within the article,put an end to Token explode
     if (store.lessons.length > MAX_LESSONS) {
       store.lessons = store.lessons.slice(-MAX_LESSONS);
     }
@@ -136,8 +136,8 @@ export class CodebaseMemoryManager {
     if (store.lessons.length === 0 && store.conventions.length === 0) {
       return "";
     }
-    const lines = ["\n[Codebase 历史架构与避坑记忆 (Memory Directives)]:"];
-    store.conventions.forEach(c => lines.push("- 仓库规范: " + c));
+    const lines = ["\n[Codebase Historical architecture and pitfall avoidance memory (Memory Directives)]:"];
+    store.conventions.forEach(c => lines.push("- Warehouse specifications: " + c));
     store.lessons.slice(-MAX_LESSONS).forEach(l => {
       const truncatedRationale = l.rationale && l.rationale.length > 100 ? `${l.rationale.slice(0, 97)}...` : l.rationale;
       lines.push("- " + l.topic + ": " + l.rule + " (" + truncatedRationale + ")");

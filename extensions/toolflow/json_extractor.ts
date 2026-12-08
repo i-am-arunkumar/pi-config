@@ -1,17 +1,17 @@
 import fs from "fs";
 
 /**
- * 健壮提取大模型输出中的 JSON 对象：
- * 1. 优先提取 Markdown 代码块 (```json ... ```)；
- * 2. 次选基于平衡大括号算法 (Balanced Brace Counting) 提取首个最完整外层对象，
- *    精准避开贪婪匹配跨多代码块导致的 SyntaxError 崩溃。
+ * Robust extraction of large model outputs JSON object:
+ * 1. Prioritize extraction Markdown code block (```json ... ```);
+ * 2. The second choice is based on the balanced brace algorithm (Balanced Brace Counting) Extract the first most complete outer object,
+ *    Precisely avoid greedy matching across multiple code blocks. SyntaxError collapse.
  */
 export function extractValidJsonObject(raw: string): any {
   if (!raw || typeof raw !== "string") {
     throw new Error("Invalid raw text for JSON extraction");
   }
 
-  // 1. 尝试匹配首个围栏 Markdown json 代码块
+  // 1. Try to match the first fence Markdown json code block
   const codeBlockMatch = raw.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/i);
   if (codeBlockMatch) {
     try {
@@ -19,7 +19,7 @@ export function extractValidJsonObject(raw: string): any {
     } catch (_) {}
   }
 
-  // 2. 基于平衡括号扫描首个外层完整 JSON 对象
+  // 2. Scan the first outer complete based on balanced brackets JSON object
   const firstBrace = raw.indexOf("{");
   if (firstBrace === -1) throw new Error("No JSON object found in response");
 

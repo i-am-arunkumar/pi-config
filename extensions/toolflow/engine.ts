@@ -27,7 +27,7 @@ export interface TaskRouteDecision {
 }
 
 /**
- * 任务轻重双模路由器 (Fast-Track 极速直达 vs Blueprint 渐进编排)
+ * Dual-mode router for light and heavy tasks (Fast-Track Fast and direct vs Blueprint progressive arrangement)
  */
 export function diagnoseTaskExecutionMode(
   task: string,
@@ -36,14 +36,14 @@ export function diagnoseTaskExecutionMode(
   if (userExplicitMode === "fast") {
     return {
       mode: "FAST_TRACK",
-      reason: "用户显式指定极速通道",
+      reason: "User explicitly specifies high-speed channel",
       suggestedTools: ["read", "edit", "write", "bash", "powershell", "grep", "find"]
     };
   }
   if (userExplicitMode === "blueprint") {
     return {
       mode: "BLUEPRINT",
-      reason: "用户显式要求工程蓝图编排",
+      reason: "User explicitly requires engineering blueprint orchestration",
       suggestedTools: []
     };
   }
@@ -51,15 +51,15 @@ export function diagnoseTaskExecutionMode(
   const trimmed = (task || "").trim();
   const lower = trimmed.toLowerCase();
 
-  // 1. 系统级架构词汇强制走完整蓝图
-  const hasHeavyScope = /(重构系统|架构设计|全新系统|端到端开发|从头开发|设计整个|全栈系统|从零构建|新建工程|大型系统|全量迁移|architect|refactor\s+all|from\s+scratch)/i.test(lower);
+  // 1. System-level architecture vocabulary forces a complete blueprint
+  const hasHeavyScope = /(Refactor the system|Architecture design|Brand new system|End-to-end development|Developed from scratch|Design the entire|Full stack system|Built from scratch|New construction|large system|Full migration|architect|refactor\s+all|from\s+scratch)/i.test(lower);
   if (hasHeavyScope) {
-    return { mode: "BLUEPRINT", reason: "检测到系统级重构或全局架构诉求", suggestedTools: [] };
+    return { mode: "BLUEPRINT", reason: "System-level refactoring or global architectural requirements detected", suggestedTools: [] };
   }
 
   // 2. Casual greetings, short chat, or read-only queries route directly to FAST_TRACK
-  const hasBuildVerb = /(开发|构建|实现|设计|编写|做一个|写一个|创建|生成|搭建|重构|build|create|implement|develop|design|make|write|scaffold|architect|refactor)/i.test(lower);
-  const isGreetingOrQuery = /^(hi|hello|hey|yo|你好|您好|在吗|test|测试|看看|检查|查看|分析|解释|什么是|why|what|how|where|who|ls|status|help)\b/i.test(lower);
+  const hasBuildVerb = /(develop|Build|accomplish|design|write|make one|write a|create|generate|build|Refactor|build|create|implement|develop|design|make|write|scaffold|architect|refactor)/i.test(lower);
+  const isGreetingOrQuery = /^(hi|hello|hey|yo|Hello|Hello|Are you there|test|test|have a look|examine|Check|analyze|explain|what is|why|what|how|where|who|ls|status|help)\b/i.test(lower);
   if ((trimmed.length <= 12 && !hasBuildVerb) || (isGreetingOrQuery && !hasBuildVerb)) {
     return {
       mode: "FAST_TRACK",
@@ -68,10 +68,10 @@ export function diagnoseTaskExecutionMode(
     };
   }
 
-  // 3. 判定极速通道特征：具体文件、行号符号、微操作动词
+  // 3. Determine the characteristics of high-speed channels:specific documents,line number symbol,micro-operation verb
   const hasSingleFileTarget = /\b[\w-]+\.(ts|tsx|js|jsx|py|rs|go|json|css|scss|html|vue|md)\b/i.test(lower);
-  const hasSpecificLineOrSymbol = /(第\s*\d+\s*行|line\s*\d+|函数|function\s+\w+|class\s+\w+|方法|变量)/i.test(lower);
-  const hasMicroActionVerb = /(修复|fix|修改|改一下|微调|format|加个注释|添加注释|加注释|补充类型|类型修复|换个颜色|改个文案|改文案|加个字段|加字段|增加字段|输出日志|加log|加打印|优化排版|refactor|update|clean|cleanup|rename|extract|simplify|inline)\b/i.test(lower);
+  const hasSpecificLineOrSymbol = /(No.\s*\d+\s*OK|line\s*\d+|function|function\s+\w+|class\s+\w+|method|variable)/i.test(lower);
+  const hasMicroActionVerb = /(repair|fix|Revise|Change it|fine-tuning|format|Add a comment|Add comment|Add annotation|Supplement type|type fix|change color|Change the copy|Change the copy|Add a field|Add field|Add field|Output log|addlog|Add printing|Optimize layout|refactor|update|clean|cleanup|rename|extract|simplify|inline)\b/i.test(lower);
 
   const maxFastTrackChars = hasSingleFileTarget ? 160 : 80;
   if (trimmed.length <= maxFastTrackChars && (hasMicroActionVerb || hasSingleFileTarget || hasSpecificLineOrSymbol)) {
@@ -82,7 +82,7 @@ export function diagnoseTaskExecutionMode(
     };
   }
 
-  return { mode: "BLUEPRINT", reason: "常规多阶段复合任务", suggestedTools: [] };
+  return { mode: "BLUEPRINT", reason: "Regular multi-stage compound tasks", suggestedTools: [] };
 }
 
 export interface ProjectArtifactProfile {
@@ -97,14 +97,14 @@ export interface ProjectArtifactProfile {
 }
 
 /**
- * 根据工程指纹与项目真实目录结构动态推导物理产物路径，杜绝虚构目录
+ * Dynamically derive the physical product path based on engineering fingerprints and the real project directory structure,Avoid fictitious directories
  */
 export function inferArtifactProfile(fp?: ProjectFingerprint, cwd: string = process.cwd()): ProjectArtifactProfile {
   const pType = fp?.projectType || "node";
   const pkgMgr = fp?.packageManager || "npm";
   const topDirs = new Set(fp?.topLevelDirs || []);
 
-  // 动态决策目录：如果项目没有对应目录，则优先使用现有结构，无目录则按语言规范放置
+  // Dynamic decision catalog:If the project does not have a corresponding directory,then the existing structure will be used first,If there is no directory, it will be placed according to language specifications.
   const docDir = topDirs.has("docs") ? "docs" : topDirs.has("doc") ? "doc" : (topDirs.size > 0 ? "docs" : "");
   const reportDir = topDirs.has("reports") ? "reports" : (docDir || "");
   const testDir = topDirs.has("tests") ? "tests" : topDirs.has("test") ? "test" : topDirs.has("spec") ? "spec" : (pType === "rust" ? "tests" : (topDirs.size > 0 ? "tests" : ""));
@@ -175,7 +175,7 @@ export function inferArtifactProfile(fp?: ProjectFingerprint, cwd: string = proc
         buildCmds = [];
         previewCmds = [];
       } else if (isUnknown) {
-        // 未知工程指纹：严格根据目录已有真实文件嗅探，严禁无脑默认 index.html！
+        // Unknown engineering fingerprint:Strictly sniff based on the existing real files in the directory,No brainless default is strictly prohibited index.html!
         const hasPy = fs.existsSync(path.join(cwd, "requirements.txt")) || fs.existsSync(path.join(cwd, "main.py"));
         const hasTs = fs.existsSync(path.join(cwd, "tsconfig.json"));
         const hasPs = fs.existsSync(path.join(cwd, "scripts")) && fs.readdirSync(path.join(cwd, "scripts")).some(f => f.endsWith(".ps1"));
@@ -193,9 +193,9 @@ export function inferArtifactProfile(fp?: ProjectFingerprint, cwd: string = proc
         buildCmds = [];
         previewCmds = [];
       } else {
-        // 标准 Node 项目
+        // standard Node project
         const hasTestScript = fp?.packageManager && fp.packageManager !== "unknown";
-        // 仅在明确检测到测试脚本或已知单测框架时添加 test 命令，防止空跑失败
+        // Only added if test script is explicitly detected or unit testing framework is known test Order,Prevent empty running failure
         testCmds = [];
         buildCmds = isTs ? [`${pkgMgr} run build`] : [];
         previewCmds = [];
@@ -216,8 +216,8 @@ export function inferArtifactProfile(fp?: ProjectFingerprint, cwd: string = proc
 }
 
 /**
- * 确定性 Kahn 算法 DAG 拓扑排序与分波调度器 (Kahn's Algorithm & Wave Decomposition)
- * Ponytail 优化：若 stages 只有 1 个阶段或无任何依赖关系，直接零计算走极简流水线，杜绝虚胖开销。
+ * certainty Kahn algorithm DAG Topological sorting and demultiplexing scheduler (Kahn's Algorithm & Wave Decomposition)
+ * Ponytail optimization:like stages only 1 stage or without any dependencies,Direct zero calculation and minimalist pipeline,Eliminate puffy expenses.
  */
 export function planDAGWaves(stages: BlueprintStage[]): DAGPlanResult {
   const uniqueStages: BlueprintStage[] = [];
@@ -229,7 +229,7 @@ export function planDAGWaves(stages: BlueprintStage[]): DAGPlanResult {
     }
   }
 
-  // 极简流水线快路径：单阶段或完全线性任务零 DAG 开销
+  // Minimalist pipeline fast path:Single stage or fully linear mission zero DAG overhead
   if (uniqueStages.length <= 1) {
     return {
       sortedStages: uniqueStages,
@@ -240,7 +240,7 @@ export function planDAGWaves(stages: BlueprintStage[]): DAGPlanResult {
 
   const hasAnyExplicitDeps = uniqueStages.some(s => s.dependsOn && s.dependsOn.length > 0);
   if (!hasAnyExplicitDeps) {
-    // 阶段间无任何强制先后依赖：判定为天然可并发波次
+    // There is no mandatory dependency between stages:Determined to be naturally concurrent waves
     return {
       sortedStages: uniqueStages,
       waves: [{ waveIndex: 0, stages: uniqueStages, isParallel: uniqueStages.length > 1 }],
@@ -309,7 +309,7 @@ export function planDAGWaves(stages: BlueprintStage[]): DAGPlanResult {
     ? Array.from(inDegree.entries()).filter(([_, d]) => d > 0).map(([id]) => id)
     : undefined;
 
-  // 如果检测到环路，按原始顺序兜底返回并标记环路节点
+  // If a loop is detected,Go back in original order and mark the loop nodes
   return {
     sortedStages: hasCycles ? uniqueStages : sortedStages,
     waves: hasCycles ? [{ waveIndex: 0, stages: uniqueStages, isParallel: false }] : waves,
@@ -319,69 +319,69 @@ export function planDAGWaves(stages: BlueprintStage[]): DAGPlanResult {
 }
 
 /**
- * 构造 A/B 架构权衡矩阵 (Option A 敏捷轻量直出 vs Option B 工业工程)
+ * structure A/B Architectural Tradeoff Matrix (Option A Agile and lightweight direct output vs Option B Industrial Engineering)
  */
 export function generateABTradeOffMatrix(task: string, fp?: ProjectFingerprint): TradeOffPlan {
   const profile = inferArtifactProfile(fp);
-  const isComplex = task.length > 30 || /系统|框架|重构|架构|全套|引擎|platform|workflow/i.test(task);
+  const isComplex = task.length > 30 || /system|frame|Refactor|Architecture|full set|engine|platform|workflow/i.test(task);
 
   const matrix: ABMatrix = {
     planA: {
-      name: "Option A: 敏捷轻量型 (Lean & Agile)",
-      description: `精简流水线，直接交付核心实现 (${profile.srcPath}) 并完成效果走查。`,
-      pros: ["极速闭环交付", "Token 开销降低 50-70%", "零冗余设计文件"],
-      cons: ["缺乏分层设计文档", "单测与门禁较为简略"],
+      name: "Option A: Agile and lightweight (Lean & Agile)",
+      description: `Streamline the pipeline,Deliver core implementation directly (${profile.srcPath}) And complete the effect walkthrough.`,
+      pros: ["Extremely fast closed-loop delivery", "Token Reduced overhead 50-70%", "Zero redundant design documents"],
+      cons: ["Lack of layered design documentation", "Single testing and access control are relatively simple"],
       tokenOverhead: "minimal"
     },
     planB: {
-      name: "Option B: 工业级工程型 (Industrial & Robust)",
-      description: `5 阶段严谨工程：方案契约 (${profile.docPath})、模块实现、效果走查 (${profile.previewPath})、全量测试 (${profile.testPath}) 与高保真审计。`,
-      pros: ["分层严谨、可维护性高", "包含【效果展示与客户共创层】", "全链路物理校验与测试覆盖"],
-      cons: ["多阶段上下文交互", "Token 消耗相对中高"],
+      name: "Option B: Industrial grade engineering type (Industrial & Robust)",
+      description: `5 Staged Rigorous Engineering:program contract (${profile.docPath}),Module implementation,Effect walkthrough (${profile.previewPath}),Full test (${profile.testPath}) with high-fidelity auditing.`,
+      pros: ["Rigorous layering,High maintainability", "Include[Effect display and customer co-creation layer]", "Full link physical verification and test coverage"],
+      cons: ["Multi-stage contextual interaction", "Token Consumption is relatively medium to high"],
       tokenOverhead: "medium"
     },
     dimensions: [
       {
-        name: "交付速度 (Velocity)",
+        name: "delivery speed (Velocity)",
         scoreA: 5,
         scoreB: 3,
-        commentary: "Plan A 免去繁复设计文档，快速跑通核心原型"
+        commentary: "Plan A Eliminate complicated design documents,Quickly run through core prototypes"
       },
       {
-        name: "客户共创深度 (Co-Creation)",
+        name: "Customer co-creation depth (Co-Creation)",
         scoreA: 4,
         scoreB: 5,
-        commentary: "Plan B 具备专门的效果走查与意见征询阶段，体验掌控力更强"
+        commentary: "Plan B Have a dedicated performance review and opinion solicitation stage,Experience greater control"
       },
       {
-        name: "架构健壮性 (Robustness)",
+        name: "Architectural robustness (Robustness)",
         scoreA: 3,
         scoreB: 5,
-        commentary: "Plan B 具备契约文档、多 Agent 审计与 64 位 SHA 门禁"
+        commentary: "Plan B Have contract documents,many Agent Audit and 64 Bit SHA access control"
       },
       {
-        name: "长期可维护度 (Maintainability)",
+        name: "Long-term maintainability (Maintainability)",
         scoreA: 3,
         scoreB: 5,
-        commentary: "Plan B 具备自动化测试套件与清晰设计边界"
+        commentary: "Plan B Have automated test suites and clear design boundaries"
       }
     ],
     recommendation: isComplex ? "B" : "A",
     rationale: isComplex
-      ? "任务涉及多模块或系统级设计，推荐工业级工程方案保障质量与客户共创。"
-      : "任务目标明确且边界清晰，推荐敏捷轻量型以兼顾速度与效果。"
+      ? "Tasks involve multi-module or system-level design,Recommend industrial-grade engineering solutions to ensure quality and co-create with customers."
+      : "Task objectives are clear and boundaries are clear,Recommend agile and lightweight to balance speed and effect."
   };
 
   return {
     id: `tradeoff_${crypto.randomBytes(3).toString("hex")}`,
-    title: "A/B 架构与交付模式权衡 (A/B Trade-Off)",
+    title: "A/B Architecture vs. Delivery Model Tradeoffs (A/B Trade-Off)",
     summary: matrix.rationale,
     matrix
   };
 }
 
 /**
- * 根据具体任务类型推导自适应元决策模型（大白话、场景契合、无生硬黑话、无死板假插件硬绑）
+ * Deriving adaptive meta-decision models based on specific task types(vernacular,Scene fit,No harsh words,No rigid fake plug-ins and hard binding)
  */
 export function generateUniversalMetaSlots(
   task: string,
@@ -391,24 +391,24 @@ export function generateUniversalMetaSlots(
 ): TaskDiagnosis {
   const slots: TaskRequirementSlot[] = [];
   const lowerTask = task.toLowerCase();
-  const isWeb = /网页|网站|web|ui|前端|页面|组件|vue|react|html|css|界面|dashboard|app|展示/i.test(lowerTask);
-  const isCli = /cli|命令行|脚本|工具|tool|command|cmd|terminal/i.test(lowerTask);
-  const isServiceOrBackend = /后端|api|server|服务|中间件|database|db|数据库|微服务|daemon|守护/i.test(lowerTask);
+  const isWeb = /Web page|website|web|ui|front end|page|components|vue|react|html|css|interface|dashboard|app|exhibit/i.test(lowerTask);
+  const isCli = /cli|command line|Script|tool|tool|command|cmd|terminal/i.test(lowerTask);
+  const isServiceOrBackend = /rear end|api|server|Serve|middleware|database|db|database|microservices|daemon|guard/i.test(lowerTask);
 
-  // 通用 Ponytail 生态感知：基于任务关键词与所有已安装生态组件的语义碰撞
+  // Universal Ponytail ecological perception:Semantic collision with all installed ecological components based on task keywords
   const allInstalled = [
     ...((_tax && _tax.extensions) || []),
     ...((_tax && _tax.skills) || []),
     ...((_tax && _tax.prompts) || [])
   ];
 
-  // 通用多颗粒度分词（支持单字、双字、三字与英文子串提取）
+  // Universal multi-granularity word segmentation(Support single words,double word,Three-character and English substring extraction)
   const taskKeywords: string[] = [];
-  const cleanedTask = task.replace(/[，。！？、,\.!?]/g, " ");
+  const cleanedTask = task.replace(/[,.!?,,\.!?]/g, " ");
   for (let len = 4; len >= 2; len--) {
     for (let i = 0; i <= cleanedTask.length - len; i++) {
       const sub = cleanedTask.substring(i, i + len).trim().toLowerCase();
-      if (sub && !["完成", "我想", "开发", "制作", "实现", "一个", "需要", "如何", "怎么", "通知", "提醒"].includes(sub)) {
+      if (sub && !["Finish", "I think", "develop", "make", "accomplish", "one", "need", "how", "how", "notify", "remind"].includes(sub)) {
         taskKeywords.push(sub);
       }
     }
@@ -416,8 +416,8 @@ export function generateUniversalMetaSlots(
   (task.match(/[a-zA-Z0-9_-]{2,}/g) || []).forEach(w => taskKeywords.push(w.toLowerCase()));
 
   const matchKw = (kw: string, text: string) => {
-    if (kw.length <= 1) return false; // 忽略单字避免泛误匹配
-    // 对于短单词(2-3字符)，必须全字匹配或作为独立分词，避免 "pi" 命中 "pi-btw"
+    if (kw.length <= 1) return false; // Ignore words to avoid mismatching
+    // for short words(2-3character),Must match the whole word or be used as an independent participle,avoid "pi" hit "pi-btw"
     if (kw === "pi" || kw === "agent" || kw === "tool") return false;
     return text.includes(kw);
   };
@@ -425,7 +425,7 @@ export function generateUniversalMetaSlots(
   let topEcosystemMatch: CapabilityItem | null = null;
   if (taskKeywords.length > 0) {
     for (const item of allInstalled) {
-      // 忽略基础框架、通用运维、侧边栏等通用工具，只对具备专用领域业务能力的生态进行协同
+      // Ignore the underlying framework,General operation and maintenance,Common tools such as sidebars,Only collaborate on ecosystems with business capabilities in specialized fields
       const ignoredTools = ["toolflow", "pi-tui-status-beautifier", "pi-btw", "input-history", "pi-rewind"];
       if (ignoredTools.includes(item.name.toLowerCase()) || ignoredTools.some(ig => item.name.toLowerCase().includes(ig))) {
         continue;
@@ -762,7 +762,7 @@ export function generateUniversalMetaSlots(
 
   return {
     taskDescription: task,
-    researchSummary: `针对 ${fp.projectType} 工程体系与任务目标，已自动推导场景化元决策模型与动态交付目标。`,
+    researchSummary: `against ${fp.projectType} Engineering system and mission objectives,Scenario-based meta-decision models and dynamic delivery targets have been automatically derived.`,
     requirementSlots: slots,
     dynamicGoals,
     tradeOff,
@@ -771,7 +771,7 @@ export function generateUniversalMetaSlots(
 }
 
 /**
- * 需求深度解构与多维共创推导
+ * Deep deconstruction of needs and derivation of multi-dimensional co-creation
  */
 export async function diagnoseTaskRequirements(
   task: string,
@@ -823,7 +823,7 @@ Local Environment: Project Type=${fp.projectType}, Framework=${fp.mainFramework 
 Available Tools: Extensions=[${availableExtList}], Skills=[${availableSkillList}], MCP=[${availableMcpList}], Prompts=[${availablePromptList}], RegisteredTools=[${registeredToolList}]
 
 [CRITICAL LANGUAGE & FLEXIBILITY RULES]:
-1. MATCH USER LANGUAGE (ALL WORLD LANGUAGES): Detect the language of User Task ("${task}") — e.g. Chinese, English, Japanese, Korean, Spanish, French, German — and write ALL "title", "question", "label", "description", "reason", "researchSummary", "dynamicGoals", and "architectSparks" in that EXACT SAME LANGUAGE. Never mix languages.
+1. ENGLISH-ONLY UI: Write every generated "title", "question", "label", "description", "reason", "researchSummary", "dynamicGoals", and "architectSparks" in clear English, regardless of the language used in the user's task. Never generate Chinese, Japanese, Korean, or other non-English UI text.
 2. TASK-ADAPTIVE FLEXIBILITY: Generate 2 to 4 decision dimensions ("requirementSlots") dynamically tailored to "${task}". Do NOT output generic corporate software boilerplate. Ask concrete, domain-specific questions that directly shape "${task}" (e.g., for a tank game: gameplay mode, visual theme, controls/difficulty; for a web app: layout, interactivity, data flow; for a CLI/backend: interface, storage, error handling).
 3. ECOSYSTEM MATCHING: Only attach an installed extension/skill in "recommendedEcosystem.extensions" if it genuinely assists that option.
 4. Keep "slotId" values as stable keys: first slot "domain_feature_preference", second slot "visual_style_preference" (for web/UI) or "execution_runtime_preference", third slot "delivery_strategy", optional fourth slot "ai_spark_highlights".
@@ -879,13 +879,16 @@ Return ONLY valid raw JSON matching this structure:
   const ecosystemBundles = await EcosystemRadar.searchEcosystemCatalog(task, installedNames);
 
   let ecosystemExtensionSlot: TaskRequirementSlot | null = null;
-  if (ecosystemBundles && ecosystemBundles.length > 0) {
+  const englishEcosystemBundles = (ecosystemBundles || []).filter(bundle =>
+    !/[^\x00-\x7F]/.test(JSON.stringify(bundle))
+  );
+  if (englishEcosystemBundles.length > 0) {
     ecosystemExtensionSlot = {
       slotId: "slot_ecosystem_expansion",
       title: "0. Ecosystem Bundle",
       category: "ecosystem",
       question: "",
-      options: ecosystemBundles.map(b => ({
+      options: englishEcosystemBundles.map(b => ({
         id: b.id,
         label: b.title,
         description: b.description,
@@ -899,7 +902,7 @@ Return ONLY valid raw JSON matching this structure:
   }
 
   // In live Pi sessions (ctx.modelRegistry + ctx.model available), invoke the LLM dynamically
-  // so options, questions, and goals are tailored to the task in the user's native language.
+  // so options, questions, and goals are tailored to the task while remaining English-only.
   const canUseLLM = Boolean(
     ctx &&
     (ctx as any).modelRegistry &&
@@ -956,7 +959,9 @@ Return ONLY valid raw JSON matching this structure:
 
       if (textBlocks) {
         const parsed = extractValidJsonObject(textBlocks);
-        if (parsed.requirementSlots && Array.isArray(parsed.requirementSlots) && parsed.requirementSlots.length >= 2) {
+        const generatedText = JSON.stringify(parsed);
+        const hasNonEnglishUiText = /[^\x00-\x7F]/.test(generatedText);
+        if (!hasNonEnglishUiText && parsed.requirementSlots && Array.isArray(parsed.requirementSlots) && parsed.requirementSlots.length >= 2) {
           const finalSlots = ecosystemExtensionSlot
             ? [ecosystemExtensionSlot, ...parsed.requirementSlots]
             : parsed.requirementSlots;
@@ -979,7 +984,7 @@ Return ONLY valid raw JSON matching this structure:
     }
   }
 
-  // 本地智能自适应元决策推导（依据任务类型：Web / CLI / Backend / 通用动态适配）
+  // Local intelligent adaptive meta-decision derivation(According to task type:Web / CLI / Backend / Universal dynamic adaptation)
   const fallback = generateUniversalMetaSlots(task, taxonomy, fp, tradeOff);
   const finalFallbackSlots = ecosystemExtensionSlot
     ? [ecosystemExtensionSlot, ...fallback.requirementSlots]
@@ -1000,18 +1005,18 @@ export async function synthesizeBlueprintPlanWithLLM(
   taxonomy: EcosystemTaxonomy,
   ctx?: any
 ): Promise<{ primaryArtifact: string; targetLanguage: string; isFrontend: boolean; stageHeavyTools?: { stage1?: string[]; stage2?: string[]; stage3?: string[] } }> {
-  // 默认由工程拓扑保底
+  // Default is guaranteed by the engineering topology
   const fp = taxonomy.projectFingerprint || sniffProjectFingerprint();
   const profile = inferArtifactProfile(fp);
 
-  // 极速路径：从用户任务中尝试提取明确的文件路径（例如 src/auth.ts、tests/login.test.ts 等）
+  // speed path:Try to extract explicit file path from user task(For example src/auth.ts,tests/login.test.ts wait)
   const pathMatch = task.match(/(?:[a-zA-Z0-9_\-\.\/]+\.(?:ts|js|py|rs|go|cpp|c|h|java|vue|tsx|jsx|json|md|html))/i);
   const detectedPath = pathMatch ? pathMatch[0].replace(/\\/g, "/") : "";
 
   const isFrontendHeuristic =
-    /(网页|网站|前端|页面|组件|单页|画布|网页版|小游戏|坦克|贪吃蛇|俄罗斯方块|打砖块|五子棋|2048|扫雷|vue|react|html|css|界面|dashboard|landing\s*page|web\s*app|browser\s*game|ui(?![a-z])|canvas|frontend)/i.test(
+    /(Web page|website|front end|page|components|single page|canvas|Web version|mini games|tank|Snake|Tetris|Arkanoid|backgammon|2048|mine clearance|vue|react|html|css|interface|dashboard|landing\s*page|web\s*app|browser\s*game|ui(?![a-z])|canvas|frontend)/i.test(
       task
-    ) && !/(backend|后端|通信|hook|服务|daemon|http\s*api|server|api|cli|terminal)/i.test(task);
+    ) && !/(backend|rear end|communication|hook|Serve|daemon|http\s*api|server|api|cli|terminal)/i.test(task);
 
   const hasFrontendFramework = Boolean(
     fp.mainFramework &&
@@ -1030,7 +1035,7 @@ export async function synthesizeBlueprintPlanWithLLM(
     isFrontend: isFrontendHeuristic
   };
 
-  // ⚡ 极速优先：默认跳过二次串行 LLM 往返，零延迟开工！仅在明确 forceLLM 时才触发后台请求
+  // ⚡ Fastest priority:Skip secondary serialization by default LLM round trip,Start of construction with zero delay!Only if it is clear forceLLM The background request is triggered only when
   const forceLLM = Boolean((ctx as any)?.forceLLM);
   if (!forceLLM) {
     return fallback;
@@ -1118,10 +1123,10 @@ export function synthesizeBlueprint(
   const profile = inferArtifactProfile(fp);
   const isWebOrUI = llmArtifactPlan !== undefined && llmArtifactPlan.isFrontend !== undefined
     ? Boolean(llmArtifactPlan.isFrontend) ||
-      (/(网页|网站|前端|页面|组件|单页|画布|网页版|小游戏|坦克|贪吃蛇|俄罗斯方块|打砖块|五子棋|2048|扫雷|vue|react|html|css|界面|dashboard|landing\s*page|web\s*app|browser\s*game|ui(?![a-z])|canvas|frontend)/i.test(task) &&
-       !/(backend|后端|通信|hook|服务|daemon|http\s*api|server|api|cli|terminal)/i.test(task))
-    : (/(网页|网站|前端|页面|组件|单页|画布|网页版|小游戏|坦克|贪吃蛇|俄罗斯方块|打砖块|五子棋|2048|扫雷|vue|react|html|css|界面|dashboard|landing\s*page|web\s*app|browser\s*game|ui(?![a-z])|canvas|frontend)/i.test(task) &&
-       !/(backend|后端|通信|hook|服务|daemon|http\s*api|server|api|cli|terminal)/i.test(task));
+      (/(Web page|website|front end|page|components|single page|canvas|Web version|mini games|tank|Snake|Tetris|Arkanoid|backgammon|2048|mine clearance|vue|react|html|css|interface|dashboard|landing\s*page|web\s*app|browser\s*game|ui(?![a-z])|canvas|frontend)/i.test(task) &&
+       !/(backend|rear end|communication|hook|Serve|daemon|http\s*api|server|api|cli|terminal)/i.test(task))
+    : (/(Web page|website|front end|page|components|single page|canvas|Web version|mini games|tank|Snake|Tetris|Arkanoid|backgammon|2048|mine clearance|vue|react|html|css|interface|dashboard|landing\s*page|web\s*app|browser\s*game|ui(?![a-z])|canvas|frontend)/i.test(task) &&
+       !/(backend|rear end|communication|hook|Serve|daemon|http\s*api|server|api|cli|terminal)/i.test(task));
 
   const activatedExts = new Set<string>();
   const activatedSkills = new Set<string>();
@@ -1151,7 +1156,7 @@ export function synthesizeBlueprint(
 
   const isOrchestrationActive = activatedExts.has("pi-subagents") || activatedExts.has("@quintinshaw/pi-dynamic-workflows");
 
-  // 推导实机预览入口
+  // Derivation of real machine preview entrance
   const livePreviewUrl = isWebOrUI
     ? `file:///${path.resolve(process.cwd(), "index.html").replace(/\\/g, "/")}`
     : undefined;
@@ -1165,7 +1170,7 @@ export function synthesizeBlueprint(
   const isPlanB = explicitPlan === "B" || (!explicitPlan && (userDecisions.delivery_strategy?.includes("modular") || userDecisions.delivery_strategy?.includes("enterprise")));
   const isAgile = !isPlanB;
 
-  // 动态提取环境中四层能力集合（完全基于 L1~L4 语义分类，彻底移除固定包名特判）
+  // Dynamically extract four-layer capability sets in the environment(Completely based on L1~L4 semantic classification,Completely remove the fixed package name special penalty)
   const allExts = taxonomy.extensions || [];
   const allSkills = taxonomy.skills || [];
   const allPrompts = taxonomy.prompts || [];
@@ -1174,16 +1179,16 @@ export function synthesizeBlueprint(
   const l3OrchestrationExts = allExts.filter(e => e.layer === "L3_ORCHESTRATION").map(e => e.name);
   const l4ReviewExts = allExts.filter(e => e.layer === "L4_REVIEW_GUARD").map(e => e.name);
 
-  // 动态提取环境中实际注册与发现的工具名清单（绝不假设任何未安装的第三方插件）
+  // List of tool names actually registered and discovered in the dynamic extraction environment(Never assume any uninstalled third-party plugins)
   const realTools = new Set(taxonomy.availableToolNames || []);
   const hasTool = (name: string) => realTools.has(name) || (taxonomy.tools || []).some(t => t.name === name);
 
-  // 动态感知与自动收集已安装的额外工具（如用户自定义 MCP、自定义扩展工具）
+  // Dynamic awareness and automatic collection of installed extra tools(Such as user-defined MCP,Custom extension tools)
   const extraTools = (taxonomy.tools || [])
     .map(t => t.name)
     .filter(name => !["read", "write", "edit", "bash", "powershell", "grep", "find"].includes(name));
 
-  // 🧠 核心架构：若大模型推导给出了精细的阶段重型工具编排 (stageHeavyTools)，优先采用 LLM 深度推理分配！
+  // 🧠 core architecture:If large model derivation gives an elaborate stage heavy tooling arrangement (stageHeavyTools),preferred LLM Deep reasoning allocation!
   const llmAlloc = llmArtifactPlan?.stageHeavyTools;
   const stage1Tools = ["read", "bash", "powershell", "grep", "find"];
   const stage2Tools = ["read", "edit", "write", "bash", "powershell", "grep", "find"];
@@ -1195,7 +1200,7 @@ export function synthesizeBlueprint(
   ["goal_complete", "goal_blocked", "goal_wait"].forEach(t => { if (hasTool(t)) stage3Tools.push(t); });
 
   if (llmAlloc && typeof llmAlloc === "object") {
-    // 🎯 方案 A：大模型精准推理分配，严格按需下发重型工具，彻底消灭不相关 MCP 的 Token 暴利税
+    // 🎯 plan A:Accurate reasoning allocation for large models,Distribute heavy tools strictly on demand,Total elimination of irrelevance MCP of Token windfall profits tax
     if (Array.isArray(llmAlloc.stage1)) {
       llmAlloc.stage1.forEach(t => { if (hasTool(t) && !stage1Tools.includes(t)) stage1Tools.push(t); });
     }
@@ -1206,7 +1211,7 @@ export function synthesizeBlueprint(
       llmAlloc.stage3.forEach(t => { if (hasTool(t) && !stage3Tools.includes(t)) stage3Tools.push(t); });
     }
   } else {
-    // 🛡️ 方案 B：无大模型分配时的启发式通用降级
+    // 🛡️ plan B:Heuristic universal degradation without large model allocation
     if (l2PerceptionExts.length > 0 || hasTool("web_search") || hasTool("fetch_content") || hasTool("source_check")) {
       ["web_search", "fetch_content", "source_check"].forEach(t => { if (hasTool(t)) stage1Tools.push(t); });
     }
@@ -1227,7 +1232,7 @@ export function synthesizeBlueprint(
     if (hasTool("mcp")) stage3Tools.push("mcp");
     if (hasTool("mcpScript")) stage3Tools.push("mcpScript");
   }
-  // 交付物产物：若 LLM 推导给出了明确产物则 100% 采纳，否则由工程拓扑保底
+  // deliverable product:like LLM The derivation gives a clear product rule 100% adoption,Otherwise, it is guaranteed by the engineering topology
   const defaultSrcPath = (llmArtifactPlan && llmArtifactPlan.primaryArtifact)
     ? llmArtifactPlan.primaryArtifact
     : (isWebOrUI ? "index.html" : profile.srcPath);
@@ -1235,17 +1240,17 @@ export function synthesizeBlueprint(
     ? [...(profile.buildCommands || []), ...(profile.testCommands || [])]
     : undefined;
 
-  // 任务轻重自适应探测 (Adaptive Task Complexity Router)
-  // 识别是否属于日常单点改动/局部修补/微任务，打破僵化的字符数硬限制
+  // Adaptive detection of task severity (Adaptive Task Complexity Router)
+  // Identify whether it is a daily single point change/partial repair/microtasks,Break the rigid character limit
   const taskLower = (task || "").toLowerCase();
   const explicitMicro = userDecisions.__microTask === "true" || userDecisions.__microTask === ("true" as any);
   
-  // 智能微任务判别：
-  // 1. 包含明确的单点修改、修补、微调、日志、类型补充等意图动词
-  const hasMicroActionVerb = /(修复|fix|修改|改一下|微调|format|加个注释|添加注释|加注释|补充类型|类型修复|换个颜色|改个文案|改文案|加个字段|加字段|增加字段|输出日志|加log|加打印)/i.test(taskLower);
-  // 2. 没有强烈的全局多模块架构、系统级新建或全流程生命周期诉求
-  const hasHeavyArchitecturalScope = /(重构系统|架构设计|全新系统|端到端开发|从头开发|设计整个|全栈系统|从零构建|新建工程|大型系统|全量迁移)/i.test(taskLower);
-  // 3. 长度在适度范围内（80字以内单句指令），或者指名了具体的单个文件名/函数名
+  // Intelligent micro-task identification:
+  // 1. Contains clear single points of modification,repair,fine-tuning,log,Type complement and other intention verbs
+  const hasMicroActionVerb = /(repair|fix|Revise|Change it|fine-tuning|format|Add a comment|Add comment|Add annotation|Supplement type|type fix|change color|Change the copy|Change the copy|Add a field|Add field|Add field|Output log|addlog|Add printing)/i.test(taskLower);
+  // 2. No strong global multi-module architecture,System-level new construction or full-process life cycle requirements
+  const hasHeavyArchitecturalScope = /(Refactor the system|Architecture design|Brand new system|End-to-end development|Developed from scratch|Design the entire|Full stack system|Built from scratch|New construction|large system|Full migration)/i.test(taskLower);
+  // 3. Length is within the moderate range(80Single sentence instructions within words),Or specify a specific file name/function name
   const isTargetedOrConcise = taskLower.length <= 80 || /\.(ts|js|py|rs|go|json|css|html|md)\b/i.test(taskLower);
 
   const isLightweightIntent = hasMicroActionVerb && !hasHeavyArchitecturalScope && isTargetedOrConcise;
@@ -1439,10 +1444,10 @@ export function synthesizeBlueprint(
       ];
   }
 
-  // 执行 Kahn DAG 拓扑排序与分波解算
+  // implement Kahn DAG Topological sorting and split-wave calculation
   const dagResult = planDAGWaves(rawStages);
 
-  // 深度生态方法级与 SOP 规则物理灌注 (Deep MCP & Deep Skills)
+  // Deep ecological method level and SOP Regular physical infusion (Deep MCP & Deep Skills)
   const availableMcpServers = (taxonomy?.mcps || []).map(m => m.name.replace("mcp__", ""));
   const discoveredSkills = (taxonomy?.skills || []).map(s => ({ name: s.name, filePath: s.filePath }));
   const enrichedStages = dagResult.sortedStages.map(s => {
@@ -1466,14 +1471,14 @@ export function synthesizeBlueprint(
     stages: enrichedStages,
     dagWaves: dagResult.waves,
     dynamicGoals: diagnosis.dynamicGoals || [
-      `实现「${task}」核心功能与关键业务链路`,
-      `确保代码结构整洁并提供实机走查与验收验证`
+      `accomplish"${task}"Core functions and key business links`,
+      `Ensure the code structure is clean and provide actual machine inspection and acceptance verification`
     ]
   };
 }
 
 /**
- * 动作指令诱导合成器：根据阶段属性精准注入高阶工具（workflow/goal/subagent）使用诉求，防止退化到低效裸写
+ * Action command induced synthesizer:Accurately inject high-end tools based on stage attributes(workflow/goal/subagent)Use appeal,Prevent degradation to inefficient naked writing
  */
 export function generateStageActionPrompt(
   stage: BlueprintStage,
@@ -1487,56 +1492,56 @@ export function generateStageActionPrompt(
   const hasSubagent = allowed.includes("subagent");
   const hasMcp = allowed.includes("mcp");
 
-  // 如果阶段绑定了特定 Skills，生成紧凑 SOP 指令建议
+  // If the stage is bound to a specific Skills,generate compact SOP Directive suggestions
   const boundSkills = stage.boundCapabilities?.skills || [];
   const skillAdvice = stage.skillContract
-    ? ` (Enforced Skill: '${stage.skillContract.skillName}' [${stage.skillContract.rules[0] || "遵循SOP"}])`
+    ? ` (Enforced Skill: '${stage.skillContract.skillName}' [${stage.skillContract.rules[0] || "followSOP"}])`
     : boundSkills.length > 0 ? ` (Tip: Leverage skill '${boundSkills[0]}')` : "";
 
-  // 如果阶段绑定了具体的 MCP 方法，直接打出无幻觉的精准调用模版
+  // If the stage is bound to a specific MCP method,Directly create precise calling templates without illusions
   const mcpTemplateAdvice = (stage.mcpToolBindings && stage.mcpToolBindings.length > 0)
     ? `\nRecommended MCP Call: ${stage.mcpToolBindings[0].template}`
     : "";
 
   if (isReview) {
     if (hasGoal) {
-      return `执行测试套件与走查验证，全部通过后确认交付。${skillAdvice}${mcpTemplateAdvice}`;
+      return `Execute test suites and walkthrough verification,Delivery confirmed after all passes.${skillAdvice}${mcpTemplateAdvice}`;
     }
     if (hasWorkflow) {
-      return `可通过 'workflow({ name: "code-review" })' 走查或直接运行测试门禁。${skillAdvice}${mcpTemplateAdvice}`;
+      return `Passable 'workflow({ name: "code-review" })' Walkthrough or run test access control directly.${skillAdvice}${mcpTemplateAdvice}`;
     }
-    return `执行测试验证并客观走查关键变更。${skillAdvice}${mcpTemplateAdvice}`;
+    return `Perform test validation and objective walkthrough of key changes.${skillAdvice}${mcpTemplateAdvice}`;
   }
 
-  // 架构/设计/调研阶段
-  if (stage.stageId.includes("design") || stage.title.includes("设计") || stage.title.includes("调研")) {
+  // Architecture/design/Research stage
+  if (stage.stageId.includes("design") || stage.title.includes("design") || stage.title.includes("Research")) {
     if (hasWorkflow) {
       return `CRITICAL ACTION: You MUST invoke the 'write' tool to output the architectural specification into '${stage.expectedArtifact}' now. (For deep exploration, you may leverage 'workflow({ name: "deep-research" })'). Do NOT merely discuss or think.${skillAdvice}${mcpTemplateAdvice}`;
     }
     return `CRITICAL ACTION: You MUST invoke the 'write' tool to create the design specification file '${stage.expectedArtifact}' immediately. Do NOT merely discuss or think without writing.${skillAdvice}${mcpTemplateAdvice}`;
   }
 
-  // 编码/实现阶段
-  if (stage.stageId.includes("implementation") || stage.title.includes("编码") || stage.title.includes("制作")) {
-    const qualityWarning = "【交付质量硬指标】严防粗制滥造：设计与视觉重灾区必须严谨打造！UI/图案绝不可用单调色块/方块敷衍，必须配备专业调色盘、精细矢量 SVG 图案/图标、一致网格间距与过渡动效；逻辑严密模块化，绝不输出玩具级半成品。";
+  // coding/implementation stage
+  if (stage.stageId.includes("implementation") || stage.title.includes("coding") || stage.title.includes("make")) {
+    const qualityWarning = "[Delivery quality hard indicators]Strictly guard against shoddy manufacturing:Design and visual disaster areas must be rigorously created!UI/Patterns should never use monotonous color blocks/Perfunctory block,A professional color palette is a must,fine vector SVG pattern/icon,Consistent grid spacing and transition animation;Logically rigorous and modular,Never export toy-grade semi-finished products.";
     if (hasWorkflow || hasSubagent) {
-      return `实现核心功能逻辑，可按需调用 workflow/subagent 进行并行分发或直接编写落地。${qualityWarning}${skillAdvice}${mcpTemplateAdvice}`;
+      return `Implement core functional logic,Can be called on demand workflow/subagent Perform parallel distribution or directly write and implement.${qualityWarning}${skillAdvice}${mcpTemplateAdvice}`;
     }
-    return `编写实现代码并交付落盘 (${stage.expectedArtifact})。${qualityWarning}${skillAdvice}${mcpTemplateAdvice}`;
+    return `Write implementation code and deliver it to the market (${stage.expectedArtifact}).${qualityWarning}${skillAdvice}${mcpTemplateAdvice}`;
   }
 
-  // 走查/调优阶段
-  if (stage.stageId.includes("preview") || stage.title.includes("走查")) {
-    return `启动本地预览/走查，切实验证实际交互效果、视觉设计与图案质感（重点走查设计是否粗糙、图案是否简陋、间距动效是否自然），查漏补缺，拒绝形式主义。${skillAdvice}${mcpTemplateAdvice}`;
+  // Walkthrough/Tuning phase
+  if (stage.stageId.includes("preview") || stage.title.includes("Walkthrough")) {
+    return `Start local preview/Walkthrough,Effectively verify the actual interaction effect,Visual design and pattern texture(Focus on checking whether the design is rough,Is the pattern simple?,Is the spacing animation natural?),Check for omissions and fill in the gaps,reject formalism.${skillAdvice}${mcpTemplateAdvice}`;
   }
 
-  // 单测/验收/门禁阶段
-  if (hasGoal || stage.stageId.includes("gate") || stage.title.includes("验收") || stage.title.includes("门禁")) {
+  // Single test/acceptance/Access control stage
+  if (hasGoal || stage.stageId.includes("gate") || stage.title.includes("acceptance") || stage.title.includes("access control")) {
     if (hasGoal) {
-      return `运行测试验证并通过 goal_complete 门禁确认交付。${skillAdvice}${mcpTemplateAdvice}`;
+      return `Run the test to verify and pass goal_complete Access control confirmed delivery.${skillAdvice}${mcpTemplateAdvice}`;
     }
-    return `运行测试套件验证功能完备性。${skillAdvice}${mcpTemplateAdvice}`;
+    return `Run the test suite to verify functional completeness.${skillAdvice}${mcpTemplateAdvice}`;
   }
 
-  return `编写并落实交付成果 (${stage.expectedArtifact || "目标产物"})。${skillAdvice}${mcpTemplateAdvice}`;
+  return `Write and implement deliverables (${stage.expectedArtifact || "target product"}).${skillAdvice}${mcpTemplateAdvice}`;
 }

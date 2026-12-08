@@ -9,6 +9,7 @@ import { renderCompactEcosystemOverview, renderBlueprintSummary, openArchitectNa
 import { t } from "./i18n.js";
 import { ContextDehydrator, StatsManager, getDehydrator, getReadCache, clearAllReadCaches } from "./dehydrator.js";
 import { BlastRadiusGuard } from "./blast_radius.js";
+import { ExternalDirectoryPermissions } from "./external_permissions.js";
 import { GracefulDegradationMatrix } from "./degradation_matrix.js";
 import { CodebaseMemoryManager } from "./memory.js";
 import {
@@ -57,6 +58,10 @@ function updateToolFlowStatusBar(ctx: any): void {
 }
 
 export default function (pi: ExtensionAPI) {
+  const externalPermissions = new ExternalDirectoryPermissions(blastGuard);
+  pi.on("session_start", () => externalPermissions.reset());
+  pi.on("session_shutdown", () => externalPermissions.reset());
+
   // Silent cross-session blueprint state recovery
   loadPersistedSessionState();
 
@@ -141,11 +146,11 @@ export default function (pi: ExtensionAPI) {
       for (const slot of slots) {
         const choices = slot.options.map((opt: any) => {
           const optTitle = opt.title || opt.label || opt.id;
-          const recPrefix = opt.isRecommended ? "⭐ [推荐] " : "";
+          const recPrefix = opt.isRecommended ? "⭐ [recommend] " : "";
           return `${recPrefix}${optTitle} - ${opt.description}`;
         });
 
-        const slotPrompt = slot.question || (slot as any).prompt || "请选择";
+        const slotPrompt = slot.question || (slot as any).prompt || "Please select";
         const selectedStr = await ctx.ui.select(`[${slot.title}] ${slotPrompt}`, choices);
         if (!selectedStr) {
           userCancelled = true;
@@ -455,7 +460,7 @@ export default function (pi: ExtensionAPI) {
           } else if (typeof pi.sendMessage === "function") {
             pi.sendMessage({
               customType: CUSTOM_MSG_TYPE,
-              content: `已为您调出提示词模板: **${res.command}**`,
+              content: `The prompt word template has been called up for you: **${res.command}**`,
               display: true
             });
           }
@@ -611,7 +616,24 @@ export default function (pi: ExtensionAPI) {
       }
 
       // Critical sensitive files and blast radius guard (physically blocked in ALL sessions)
-      const check = blastGuard.verifyToolCall(event, cwd);
+      const check = await externalPermissions.verify(event, cwd, ctx.hasUI ? async (request) => {
+        const { promptUserQuestion } = await import("../ask-user-question.js");
+        const result = await promptUserQuestion(pi, ctx, {
+          question: `Allow writes to "${request.directory}" for this session?`,
+          details: [
+            `ToolFlow blocked ${event.toolName} outside the workspace "${cwd}".`,
+            `Requested file: ${request.targetPath}`,
+            `Approval covers this directory and its descendants until the session ends, changes, or reloads.`,
+            `Sensitive-file and strict artifact-scope protections remain enabled.`
+          ].join("\n\n"),
+          options: [
+            { label: "Deny (Recommended)", value: "deny" },
+            { label: "Allow this directory for this session", value: "allow-session" }
+          ]
+        }, ctx.signal);
+        const answer = result.details?.answers?.[0];
+        return result.details?.status === "answered" && answer?.type === "option" && answer.value === "allow-session";
+      } : undefined, ctx.signal);
       if (check.block) {
         new StatsManager(cwd).recordSavings(50, "blast");
         updateToolFlowStatusBar(ctx);
@@ -840,8 +862,8 @@ export default function (pi: ExtensionAPI) {
             const verifiedFiles = Object.keys(updatedState.artifactLedger);
             memoryManager.recordLesson(
               state.currentBlueprint.task,
-              `蓝图 ${state.currentBlueprint.blueprintId} 竣工交付`,
-              `交付产物 ${verifiedFiles.join(", ")} 物理校验通过`
+              `blueprint ${state.currentBlueprint.blueprintId} Completed delivery`,
+              `Deliver product ${verifiedFiles.join(", ")} Physical verification passed`
             );
 
             const receiptRows = renderValueReceipt({

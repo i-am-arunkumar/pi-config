@@ -1,5 +1,5 @@
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import {
   existsSync,
   lstatSync,
@@ -319,6 +319,7 @@ function renderTextLines(value: string, width: number, limit = 12): string[] {
  * this keyboard-driven browser.
  */
 async function runFinderTui(
+  pi: ExtensionAPI,
   ctx: any,
   options: {
     sessions?: FinderSession[];
@@ -342,6 +343,7 @@ async function runFinderTui(
     let query = options.initialQuery ?? "";
     let filtering = query.length > 0;
     let starredOnly = false;
+    let roleFilter: "all" | "user" | "assistant" | "tool" = "all";
     let selected = 0;
     let scroll = 0;
     let currentSession = options.session;
@@ -380,14 +382,24 @@ async function runFinderTui(
             sessionName: session.name,
           })))
         : []));
+      const roleQuery = query.match(/^(tool|user|agent):\s*/i);
+      const requestedRole = roleQuery?.[1]?.toLowerCase();
+      const requestedRoleName = requestedRole === "agent" ? "assistant" : requestedRole === "tool" ? "toolResult" : requestedRole;
+      const effectiveRole = roleFilter !== "all" ? (roleFilter === "tool" ? "toolResult" : roleFilter) : requestedRoleName;
+      const textQuery = roleQuery ? query.slice(roleQuery[0].length) : query;
       const bookmarks = loadBookmarks();
       return source.filter((entry) =>
+        (!effectiveRole || entry.role === effectiveRole) &&
         (!starredOnly || isBookmarked(bookmarks, {
           kind: "entry",
           sessionId: viewingAllMessages && entry.sessionId ? entry.sessionId : currentSession?.id || entry.sessionId || "",
           entryId: entry.id,
-        })) && matches(`${entry.role} ${entry.text} ${entry.sessionName ?? ""} ${entry.sessionCwd ?? ""}`, query),
-      );
+        })) && matches(`${entry.text} ${entry.sessionName ?? ""} ${entry.sessionCwd ?? ""}`, textQuery),
+      ).sort((a, b) => {
+        const timestampA = a.timestamp ? Date.parse(a.timestamp) : 0;
+        const timestampB = b.timestamp ? Date.parse(b.timestamp) : 0;
+        return timestampB - timestampA;
+      });
     };
 
     const isTopLevel = () => !initialEntries && (!currentSession || viewingAllMessages);
@@ -484,15 +496,23 @@ async function runFinderTui(
       const help = mode === "detail"
         ? "↑↓ scroll   s star/unstar   ←/esc back"
         : mode === "sessions"
-          ? `${topLevel ? "Tab / click tab: cycle views   " : ""}/ filter   f starred ${starredOnly ? "on" : "off"}   ↑↓ move   enter open   alt+s star   r resume   x delete`
-          : `${topLevel ? "Tab / click tab: cycle views   " : ""}/ filter   f starred ${starredOnly ? "on" : "off"}   ↑↓ move   enter preview   alt+s star`;
-      lines.push(theme.fg("accent", `${title}${filtering ? `  /${query}` : query ? `  [${query}]` : ""}`));
+          ? `${topLevel ? "Tab / click tab: cycle views   " : ""}/ filter   chips: all/user/agent/tool/starred   ↑↓ move   enter open   alt+s or click ☆ to star   r/alt+r resume   x delete`
+          : `${topLevel ? "Tab / click tab: cycle views   " : ""}/ filter   chips: all/user/agent/tool/starred   ↑↓ move   enter preview   alt+s or click ☆ to star`;
+      const activeSessionName = ctx.sessionManager.getSessionName?.();
+      lines.push(theme.fg("accent", `${title}${activeSessionName ? ` — ${activeSessionName}` : ""}${filtering ? `  /${query}` : query ? `  [${query}]` : ""}`));
       lines.push(theme.fg("dim", help));
       if (topLevel) {
         const allTab = activeView === "sessions" ? "[All sessions]" : " All sessions ";
         const hereTab = activeView === "current-dir" ? "[This directory]" : " This directory ";
         const messagesTab = activeView === "messages" ? "[Messages]" : " Messages ";
         lines.push(theme.fg("accent", `${allTab}  ${hereTab}  ${messagesTab}`));
+        const chips = mode === "messages"
+          ? ["All", "User", "Agent", "Tool", "Starred"]
+          : ["All", "Starred"];
+        const activeChip = mode === "messages"
+          ? (starredOnly ? "Starred" : roleFilter === "all" ? "All" : roleFilter === "assistant" ? "Agent" : roleFilter[0].toUpperCase() + roleFilter.slice(1))
+          : (starredOnly ? "Starred" : "All");
+        lines.push(theme.fg("muted", chips.map((chip) => chip === activeChip ? `[${chip}]` : ` ${chip} `).join("  ")));
       }
       lines.push(theme.fg("dim", "─".repeat(Math.max(1, Math.min(width, 120)))));
       if (mode === "sessions") {
@@ -578,14 +598,41 @@ async function runFinderTui(
           scroll = 0;
           query = "";
           filtering = false;
+          roleFilter = "all";
+          starredOnly = false;
           invalidate();
           tui.requestRender();
           return { handled: true };
         }
-        const firstRow = isTopLevel() ? (mode === "sessions" ? 5 : 4) : 3;
+        if (isTopLevel() && mode !== "detail" && event.y === 3) {
+          const chips = mode === "messages" ? ["All", "User", "Agent", "Tool", "Starred"] : ["All", "Starred"];
+          let cursor = 0;
+          const chip = chips.find((item) => {
+            const start = cursor;
+            cursor += item.length + 4;
+            return event.x >= start && event.x < cursor;
+          });
+          if (chip) {
+            starredOnly = chip === "Starred";
+            roleFilter = chip === "Agent" ? "assistant" : chip === "User" ? "user" : chip === "Tool" ? "tool" : "all";
+            selected = 0;
+            scroll = 0;
+            invalidate();
+            tui.requestRender();
+            return { handled: true, focus: true };
+          }
+        }
+        const firstRow = isTopLevel() ? (mode === "sessions" ? 6 : 5) : 3;
         const row = event.y - firstRow + scroll;
         if (row < 0 || row >= listLength()) return;
         selected = row;
+        const starColumn = mode === "sessions" || !viewingAllMessages
+          ? 3
+          : Math.max(8, Math.floor(event.width * 0.22)) + 5;
+        if (event.x >= starColumn - 2 && event.x <= starColumn + 1) {
+          toggleCurrent();
+          return { handled: true, focus: true };
+        }
         if ((event.clickCount ?? 1) >= 2) selectCurrent();
         else {
           invalidate();
@@ -596,7 +643,7 @@ async function runFinderTui(
       handleInput(data: string) {
         // Alt+S is kept separate from printable `s`, which remains searchable.
         // TUI terminals commonly encode Alt+key as ESC followed by the key.
-        if (data === "\x1bs" || data === "\x1bS") {
+        if (matchesKey(data, "alt+s") || data === "\x1bs" || data === "\x1bS") {
           toggleCurrent();
           return;
         }
@@ -655,6 +702,8 @@ async function runFinderTui(
           scroll = 0;
           invalidate();
           tui.requestRender();
+        } else if (!filtering && (data === "s" || data === "S") && mode !== "detail") {
+          toggleCurrent();
         } else if (!filtering && (data === "f" || data === "F") && mode !== "detail") {
           starredOnly = !starredOnly;
           selected = 0;
@@ -674,7 +723,7 @@ async function runFinderTui(
               tui.requestRender();
             });
           }
-        } else if (!filtering && data === "r" && mode === "sessions") {
+        } else if (mode === "sessions" && ((data === "r" && !filtering) || data === "\x1br" || data === "\x1bR")) {
           const session = visibleSessions()[selected];
           if (session) void (ctx.switchSession as any)(session.file, { cwdOverride: session.cwd }).then(() => done(undefined));
         } else if (mode !== "detail" && filtering && data === "\x7f") {
@@ -894,7 +943,7 @@ export default function (pi: ExtensionAPI) {
     description: "Open the interactive Pi Finder TUI",
     handler: async (args, ctx) => {
       const query = args.trim();
-      await runFinderTui(ctx, { initialQuery: query, title: "Pi Finder — sessions" });
+      await runFinderTui(pi, ctx, { initialQuery: query, title: "Pi Finder — sessions" });
     },
   });
 
@@ -906,7 +955,7 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.notify("Could not read the current session", "warning");
         return;
       }
-      await runFinderTui(ctx, {
+      await runFinderTui(pi, ctx, {
         entries: current.entries,
         session: current,
         initialQuery: args.trim(),

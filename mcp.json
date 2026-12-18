@@ -19,6 +19,12 @@
         "PYTHONUNBUFFERED": "1"
       },
       "cwd": "/home/arun/projects/artemis"
+    },
+    "3gpp-explorer": {
+      "url": "https://api.3gpp-explorer.com/mcp",
+      "headers": {
+        "Authorization": "Bearer 3gpp_b5f5fe22763622ebc3918f55d29cfdc6fa1c1881087c5205"
+      }
     }
   }
 }
